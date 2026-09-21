@@ -1,0 +1,65 @@
+import { declareKill } from '../data/index.js'
+import { MISSIONS } from '../game/missions.js'
+
+function missionText(missionId) {
+  return MISSIONS.find((mission) => mission.id === missionId)?.text ?? missionId
+}
+
+export function renderGameView(container, { room, uid }) {
+  const me = room.players[uid]
+  const target = room.players[me.targetUid]
+  const claimOnMe = room.claims[uid]
+  const myPendingClaim = Object.values(room.claims).find(
+    (claim) => claim.killerUid === uid && claim.status === 'pending'
+  )
+
+  container.innerHTML = `
+    <section id="game">
+      <h1>En chasse</h1>
+
+      ${
+        claimOnMe?.status === 'pending'
+          ? `
+            <div id="pending-claim-banner" role="alert">
+              <p><strong>${escapeHtml(room.players[claimOnMe.killerUid]?.pseudo ?? '?')}</strong> prétend t'avoir éliminé.</p>
+              <p>La confirmation arrive au Lot 4 — pour l'instant c'est juste affiché.</p>
+            </div>
+          `
+          : ''
+      }
+
+      <div id="target-card">
+        <h2>Ta cible</h2>
+        <p class="target-pseudo">${escapeHtml(target?.pseudo ?? '?')}</p>
+        <h2>Ta mission</h2>
+        <p>${escapeHtml(missionText(me.missionId))}</p>
+      </div>
+
+      ${
+        myPendingClaim
+          ? `<p>Kill déclaré, en attente que ${escapeHtml(target?.pseudo ?? 'ta cible')} le confirme…</p>`
+          : `<button id="declare-kill-btn">J'ai éliminé ma cible</button>`
+      }
+
+      <p id="game-error" role="alert"></p>
+    </section>
+  `
+
+  const declareBtn = container.querySelector('#declare-kill-btn')
+  if (declareBtn) {
+    declareBtn.addEventListener('click', async () => {
+      const errorEl = container.querySelector('#game-error')
+      try {
+        await declareKill({ code: room.code, killerUid: uid })
+      } catch (err) {
+        errorEl.textContent = err.message
+      }
+    })
+  }
+}
+
+function escapeHtml(str) {
+  const div = document.createElement('div')
+  div.textContent = str
+  return div.innerHTML
+}

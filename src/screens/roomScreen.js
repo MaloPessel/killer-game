@@ -2,6 +2,7 @@ import { getPlayerUid } from '../identity/identity.js'
 import { subscribeToRoom } from '../data/index.js'
 import { deriveViewState } from '../game/deriveViewState.js'
 import { renderLobbyView } from './lobbyView.js'
+import { renderGameView } from './gameView.js'
 
 /**
  * Monte l'écran "room" : s'abonne en live à la room et redélègue au
@@ -44,7 +45,7 @@ function renderForState(container, room, uid, code) {
       break
     case 'playing':
     case 'awaiting-confirmation':
-      container.innerHTML = `<section><p>Partie en cours — l'écran de jeu arrive au Lot 3.</p></section>`
+      renderGameView(container, { room, uid })
       break
     case 'dead':
       container.innerHTML = `<section><p>Tu es éliminé — arrive au Lot 4.</p></section>`

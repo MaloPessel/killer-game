@@ -177,3 +177,23 @@ ul#player-list {
   letter-spacing: 4px;
   color: var(--accent);
 }
+
+#target-card {
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.target-pseudo {
+  font-size: 24px;
+  color: var(--text-h);
+  margin-bottom: 16px;
+}
+
+#pending-claim-banner {
+  padding: 16px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-bg);
+  border-radius: 8px;
+  color: var(--text-h);
+}
