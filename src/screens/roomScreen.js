@@ -70,7 +70,7 @@ function renderForState(container, room, uid, code, previousState) {
       container.innerHTML = `
         <section>
           <p id="room-not-found" role="alert" tabindex="-1">Room "${escapeHtml(code)}" introuvable.</p>
-          <a href="#/">Retour à l'accueil</a>
+          <a href="#/" class="cta-link">Retour à l'accueil</a>
         </section>
       `
       break
