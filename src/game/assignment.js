@@ -1,4 +1,4 @@
-import { pickRandomMissionId } from './missions.js'
+import { MISSIONS, pickRandomMissionId } from './missions.js'
 
 function shuffle(array) {
   const result = array.slice()
@@ -18,7 +18,7 @@ function shuffle(array) {
  * Fonction pure, sans I/O : testable isolément et réutilisable telle quelle
  * par une future implémentation Firebase.
  */
-export function buildInitialAssignments(players) {
+export function buildInitialAssignments(players, missionPool = MISSIONS) {
   const uids = shuffle(Object.keys(players))
   const assignments = {}
 
@@ -26,7 +26,7 @@ export function buildInitialAssignments(players) {
     const targetUid = uids[(index + 1) % uids.length]
     assignments[uid] = {
       targetUid,
-      missionId: pickRandomMissionId(),
+      missionId: pickRandomMissionId(missionPool),
     }
   })
 

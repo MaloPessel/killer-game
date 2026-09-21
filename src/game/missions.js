@@ -11,6 +11,18 @@ export const MISSIONS = [
   { id: 'question', text: 'Poser une question absurde à ta cible et obtenir une réponse.' },
 ]
 
-export function pickRandomMissionId() {
-  return MISSIONS[Math.floor(Math.random() * MISSIONS.length)].id
+export function pickRandomMissionId(pool = MISSIONS) {
+  return pool[Math.floor(Math.random() * pool.length)].id
+}
+
+/**
+ * Résout le pool de missions à utiliser pour une partie selon le mode
+ * choisi par l'hôte : la liste fixe, les missions personnalisées de la
+ * room, ou les deux combinées.
+ */
+export function resolveMissionPool(mode, customMissions = []) {
+  if (mode === 'fixed') return MISSIONS
+  if (mode === 'custom') return customMissions
+  if (mode === 'both') return [...MISSIONS, ...customMissions]
+  throw new Error(`Mode de mission inconnu : ${mode}`)
 }
