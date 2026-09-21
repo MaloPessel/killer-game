@@ -1,6 +1,4 @@
-import { startGame } from '../data/index.js'
-
-const MIN_PLAYERS_TO_START = 3
+import { startGame, MIN_PLAYERS_TO_START } from '../data/index.js'
 
 export function renderLobbyView(container, { room, uid }) {
   const isHost = uid === room.hostUid

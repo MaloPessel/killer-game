@@ -31,8 +31,15 @@ export function applyKillConfirmation(room, victimUid) {
     },
   }
 
-  const nextClaims = { ...room.claims }
-  delete nextClaims[victimUid]
+  // Le claim consommé par cette confirmation disparaît, mais aussi tout
+  // claim que la victime avait elle-même déclaré comme tueur avant de
+  // mourir : sinon il reste "pending" et pourrait être confirmé plus tard,
+  // tuant à tort quelqu'un déjà réassigné à un autre tueur dans la chaîne.
+  const nextClaims = Object.fromEntries(
+    Object.entries(room.claims).filter(
+      ([claimVictimUid, claimEntry]) => claimVictimUid !== victimUid && claimEntry.killerUid !== victimUid
+    )
+  )
 
   const gameOver = victim.targetUid === killerUid
 

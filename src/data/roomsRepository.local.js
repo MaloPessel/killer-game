@@ -1,9 +1,10 @@
 import { readJSON, writeJSON, subscribe } from './localTransport.js'
 import { buildInitialAssignments } from '../game/assignment.js'
 import { applyKillConfirmation } from '../game/claims.js'
+import { getPlayerUid } from '../identity/identity.js'
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' // sans 0/O/1/I
-const MIN_PLAYERS_TO_START = 3
+export const MIN_PLAYERS_TO_START = 3
 
 function roomKey(code) {
   return `killer:rooms:${code}`
@@ -29,6 +30,21 @@ function readRoom(code) {
 
 function writeRoom(room) {
   writeJSON(roomKey(room.code), room)
+}
+
+// Garde-fou local uniquement : vérifie que l'uid fourni est bien celui de
+// l'onglet courant. Ce n'est pas une vraie garantie de sécurité (pas d'auth
+// encore, ce sera le rôle des règles Firebase) — juste une protection contre
+// un usage accidentel via killerDebug (ex: confirmer un kill à la place d'un
+// autre joueur en console).
+async function assertActingAsCurrentPlayer(claimedUid) {
+  const currentUid = await getPlayerUid()
+  if (currentUid !== claimedUid) {
+    throw failure(
+      'IDENTITY_MISMATCH',
+      "L'identifiant fourni ne correspond pas au joueur de cet onglet (pas une vraie garantie de sécurité, juste un garde-fou local contre un usage accidentel)."
+    )
+  }
 }
 
 export async function createRoom({ uid, pseudo }) {
@@ -82,6 +98,7 @@ export function subscribeToRoom(code, callback) {
 export async function startGame({ uid, code }) {
   const room = readRoom(code)
   if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
+  if (room.status !== 'lobby') throw failure('ROOM_NOT_IN_LOBBY', "La partie n'est plus en lobby.")
   if (room.hostUid !== uid) throw failure('NOT_HOST', "Seul l'hôte peut démarrer la partie.")
 
   const playerCount = Object.keys(room.players).length
@@ -101,8 +118,11 @@ export async function startGame({ uid, code }) {
 }
 
 export async function declareKill({ code, killerUid }) {
+  await assertActingAsCurrentPlayer(killerUid)
+
   const room = readRoom(code)
   if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
+  if (room.status !== 'playing') throw failure('ROOM_NOT_PLAYING', "La partie n'est pas en cours.")
 
   const killer = room.players[killerUid]
   if (!killer) throw failure('PLAYER_NOT_FOUND', 'Joueur introuvable dans cette room.')
@@ -124,8 +144,11 @@ export async function declareKill({ code, killerUid }) {
 }
 
 export async function confirmKill({ code, victimUid }) {
+  await assertActingAsCurrentPlayer(victimUid)
+
   const room = readRoom(code)
   if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
+  if (room.status !== 'playing') throw failure('ROOM_NOT_PLAYING', "La partie n'est pas en cours.")
 
   const claim = room.claims[victimUid]
   if (!claim || claim.status !== 'pending') {

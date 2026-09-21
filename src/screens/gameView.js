@@ -48,11 +48,13 @@ export function renderGameView(container, { room, uid }) {
   const declareBtn = container.querySelector('#declare-kill-btn')
   if (declareBtn) {
     declareBtn.addEventListener('click', async () => {
+      declareBtn.disabled = true
       const errorEl = container.querySelector('#game-error')
       try {
         await declareKill({ code: room.code, killerUid: uid })
       } catch (err) {
         errorEl.textContent = err.message
+        declareBtn.disabled = false
       }
     })
   }
@@ -60,11 +62,13 @@ export function renderGameView(container, { room, uid }) {
   const confirmBtn = container.querySelector('#confirm-kill-btn')
   if (confirmBtn) {
     confirmBtn.addEventListener('click', async () => {
+      confirmBtn.disabled = true
       const errorEl = container.querySelector('#game-error')
       try {
         await confirmKill({ code: room.code, victimUid: uid })
       } catch (err) {
         errorEl.textContent = err.message
+        confirmBtn.disabled = false
       }
     })
   }

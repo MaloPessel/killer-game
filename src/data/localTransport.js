@@ -18,12 +18,22 @@ export function readJSON(key) {
 
 export function writeJSON(key, value) {
   localStorage.setItem(key, JSON.stringify(value))
-  window.dispatchEvent(new CustomEvent(CUSTOM_EVENT, { detail: { key } }))
+  dispatchChange(key)
 }
 
 export function removeKey(key) {
   localStorage.removeItem(key)
-  window.dispatchEvent(new CustomEvent(CUSTOM_EVENT, { detail: { key } }))
+  dispatchChange(key)
+}
+
+// Différé via queueMicrotask pour que les callbacks de subscribe() ne
+// s'exécutent jamais de façon imbriquée dans l'appel qui a causé l'écriture
+// (readRoom -> ... -> writeRoom) — même sémantique qu'un futur onValue
+// Firebase, qui notifie toujours de façon asynchrone.
+function dispatchChange(key) {
+  queueMicrotask(() => {
+    window.dispatchEvent(new CustomEvent(CUSTOM_EVENT, { detail: { key } }))
+  })
 }
 
 /**
