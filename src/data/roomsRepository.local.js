@@ -115,6 +115,7 @@ export async function addCustomMission({ uid, code, text }) {
   }
 
   const missionId = generateMissionId()
+  room.customMissions = room.customMissions ?? {}
   room.customMissions[missionId] = { id: missionId, text: trimmed, authorUid: uid, createdAt: Date.now() }
 
   writeRoom(room)

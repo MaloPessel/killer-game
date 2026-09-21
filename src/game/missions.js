@@ -24,5 +24,8 @@ export function resolveMissionPool(mode, customMissions = []) {
   if (mode === 'fixed') return MISSIONS
   if (mode === 'custom') return customMissions
   if (mode === 'both') return [...MISSIONS, ...customMissions]
-  throw new Error(`Mode de mission inconnu : ${mode}`)
+
+  const error = new Error(`Mode de mission inconnu : ${mode}`)
+  error.code = 'UNKNOWN_MISSION_MODE'
+  throw error
 }

@@ -1,5 +1,13 @@
 import { startGame, addCustomMission, MIN_PLAYERS_TO_START, MAX_MISSION_TEXT_LENGTH } from '../data/index.js'
 
+// Mode de mission choisi par l'hôte, tenu en dehors du DOM. renderLobbyView
+// remplace tout le innerHTML à chaque mise à jour de room, y compris pour
+// une mise à jour sans rapport (un autre joueur rejoint, ajoute une
+// mission...) : l'état "checked" d'un groupe de radios ne survivrait pas à
+// un re-rendu s'il n'était dérivé que du DOM, contrairement à la valeur
+// d'un champ texte focus que screenFocus.js sait préserver.
+let selectedMissionMode = 'fixed'
+
 export function renderLobbyView(container, { room, uid }) {
   const isHost = uid === room.hostUid
   const playerEntries = Object.entries(room.players)
@@ -42,15 +50,15 @@ export function renderLobbyView(container, { room, uid }) {
               <fieldset>
                 <legend>Missions pour cette partie</legend>
                 <label>
-                  <input type="radio" name="missionMode" value="fixed" checked />
+                  <input type="radio" name="missionMode" value="fixed" ${selectedMissionMode === 'fixed' ? 'checked' : ''} />
                   Liste fixe uniquement
                 </label>
                 <label>
-                  <input type="radio" name="missionMode" value="custom" ${customMissionCount === 0 ? 'disabled' : ''} />
+                  <input type="radio" name="missionMode" value="custom" ${customMissionCount === 0 ? 'disabled' : ''} ${selectedMissionMode === 'custom' ? 'checked' : ''} />
                   Missions personnalisées uniquement
                 </label>
                 <label>
-                  <input type="radio" name="missionMode" value="both" />
+                  <input type="radio" name="missionMode" value="both" ${selectedMissionMode === 'both' ? 'checked' : ''} />
                   Les deux combinées
                 </label>
               </fieldset>
@@ -85,12 +93,19 @@ export function renderLobbyView(container, { room, uid }) {
   })
 
   if (isHost) {
-    container.querySelector('#start-form').addEventListener('submit', async (event) => {
+    const startForm = container.querySelector('#start-form')
+
+    startForm.addEventListener('change', (event) => {
+      if (event.target.name === 'missionMode') {
+        selectedMissionMode = event.target.value
+      }
+    })
+
+    startForm.addEventListener('submit', async (event) => {
       event.preventDefault()
-      const missionMode = event.target.missionMode.value
       const errorEl = container.querySelector('#lobby-error')
       try {
-        await startGame({ uid, code: room.code, missionMode })
+        await startGame({ uid, code: room.code, missionMode: selectedMissionMode })
       } catch (err) {
         errorEl.textContent = err.message
       }
