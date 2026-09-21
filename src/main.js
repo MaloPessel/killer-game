@@ -3,6 +3,15 @@ import heroImg from './assets/hero.png'
 import javascriptLogo from './assets/javascript.svg'
 import viteLogo from './assets/vite.svg'
 import { setupCounter } from './counter.js'
+import { getPlayerUid } from './identity/identity.js'
+import * as roomsData from './data/index.js'
+
+// Lot 1 : expose les modules de la couche de données en mode dev pour
+// tester createRoom/joinRoom/subscribeToRoom depuis la console sur
+// plusieurs onglets, avant que l'UI (lots 2+) ne les consomme.
+if (import.meta.env.DEV) {
+  window.killerDebug = { ...roomsData, getPlayerUid }
+}
 
 document.querySelector('#app').innerHTML = `
 <section id="center">

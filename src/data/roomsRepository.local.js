@@ -1,0 +1,137 @@
+import { readJSON, writeJSON, subscribe } from './localTransport.js'
+import { buildInitialAssignments } from '../game/assignment.js'
+import { applyKillConfirmation } from '../game/claims.js'
+
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' // sans 0/O/1/I
+const MIN_PLAYERS_TO_START = 3
+
+function roomKey(code) {
+  return `killer:rooms:${code}`
+}
+
+function failure(code, message) {
+  const error = new Error(message)
+  error.code = code
+  return error
+}
+
+function generateRoomCode() {
+  let code = ''
+  for (let i = 0; i < 4; i++) {
+    code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)]
+  }
+  return code
+}
+
+function readRoom(code) {
+  return readJSON(roomKey(code))
+}
+
+function writeRoom(room) {
+  writeJSON(roomKey(room.code), room)
+}
+
+export async function createRoom({ uid, pseudo }) {
+  let code = generateRoomCode()
+  while (readRoom(code)) {
+    code = generateRoomCode()
+  }
+
+  const room = {
+    code,
+    hostUid: uid,
+    status: 'lobby',
+    winnerUid: null,
+    createdAt: Date.now(),
+    startedAt: null,
+    players: {
+      [uid]: { pseudo, alive: true, targetUid: null, missionId: null, joinedAt: Date.now() },
+    },
+    claims: {},
+  }
+
+  writeRoom(room)
+  return { code }
+}
+
+export async function joinRoom({ uid, pseudo, code }) {
+  const room = readRoom(code)
+  if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
+
+  const alreadyJoined = Boolean(room.players[uid])
+  if (!alreadyJoined && room.status !== 'lobby') {
+    throw failure('ROOM_ALREADY_STARTED', 'La partie a déjà commencé.')
+  }
+
+  if (!alreadyJoined) {
+    room.players[uid] = { pseudo, alive: true, targetUid: null, missionId: null, joinedAt: Date.now() }
+    writeRoom(room)
+  }
+
+  return { code }
+}
+
+export async function getRoom(code) {
+  return readRoom(code)
+}
+
+export function subscribeToRoom(code, callback) {
+  return subscribe(roomKey(code), callback)
+}
+
+export async function startGame({ uid, code }) {
+  const room = readRoom(code)
+  if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
+  if (room.hostUid !== uid) throw failure('NOT_HOST', "Seul l'hôte peut démarrer la partie.")
+
+  const playerCount = Object.keys(room.players).length
+  if (playerCount < MIN_PLAYERS_TO_START) {
+    throw failure('NOT_ENOUGH_PLAYERS', `Il faut au moins ${MIN_PLAYERS_TO_START} joueurs.`)
+  }
+
+  const assignments = buildInitialAssignments(room.players)
+  for (const [playerUid, assignment] of Object.entries(assignments)) {
+    room.players[playerUid] = { ...room.players[playerUid], ...assignment }
+  }
+
+  room.status = 'playing'
+  room.startedAt = Date.now()
+
+  writeRoom(room)
+}
+
+export async function declareKill({ code, killerUid }) {
+  const room = readRoom(code)
+  if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
+
+  const killer = room.players[killerUid]
+  if (!killer) throw failure('PLAYER_NOT_FOUND', 'Joueur introuvable dans cette room.')
+  if (!killer.alive) throw failure('KILLER_NOT_ALIVE', 'Un joueur éliminé ne peut pas déclarer de kill.')
+
+  const victimUid = killer.targetUid
+  if (room.claims[victimUid]?.status === 'pending') {
+    throw failure('CLAIM_ALREADY_PENDING', 'Un kill est déjà en attente de confirmation sur cette cible.')
+  }
+
+  room.claims[victimUid] = {
+    killerUid,
+    missionId: killer.missionId,
+    status: 'pending',
+    declaredAt: Date.now(),
+  }
+
+  writeRoom(room)
+}
+
+export async function confirmKill({ code, victimUid }) {
+  const room = readRoom(code)
+  if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
+
+  const claim = room.claims[victimUid]
+  if (!claim || claim.status !== 'pending') {
+    throw failure('NO_PENDING_CLAIM', 'Aucun kill en attente de confirmation pour ce joueur.')
+  }
+
+  const nextRoom = applyKillConfirmation(room, victimUid)
+  writeRoom(nextRoom)
+}

@@ -22,3 +22,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+
+# Outillage local
+.claude/
+.impeccable/
+CLAUDE.md
