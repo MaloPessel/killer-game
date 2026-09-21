@@ -235,6 +235,7 @@ input {
   border-radius: 4px;
   background: var(--bg);
   color: var(--text-h);
+  accent-color: var(--accent);
 
   &:focus-visible {
     outline: 2px solid var(--accent-border);
@@ -299,11 +300,35 @@ ul#player-list {
   gap: 8px;
 
   li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     padding: 10px 12px;
     background: var(--tag-bg);
     border: 1px solid var(--border);
     border-radius: 4px;
   }
+}
+
+/* Petites étiquettes utilitaires (hôte, toi...) : même famille que le
+   gift-tag mais non tournée, réservée aux marqueurs courts en ligne. */
+.tag-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  font-family: var(--mono);
+  font-size: 15px;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var(--text);
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.tag-chip--self {
+  color: var(--accent);
+  border-color: var(--accent-border);
 }
 
 [role='alert'] {
@@ -319,17 +344,43 @@ ul#player-list {
   color: var(--accent);
 }
 
+/* Le corner-fold rappelle que c'est une étiquette collée sur ta part du
+   colis, pas un panneau plat — même dispositif que le masthead. */
 #target-card {
+  position: relative;
+  isolation: isolate;
   padding: 20px;
   background: var(--tag-bg);
   border: 2px solid var(--border);
-  border-radius: 8px;
+  border-radius: 8px 0 8px 8px;
 }
 
+#target-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 28px;
+  height: 28px;
+  background: linear-gradient(
+    135deg,
+    var(--bg) 50%,
+    color-mix(in srgb, var(--border) 45%, var(--bg)) 51%
+  );
+  clip-path: polygon(100% 0%, 0% 0%, 100% 100%);
+  box-shadow: -3px 3px 5px rgba(74, 46, 10, 0.25);
+}
+
+/* Le pseudo de la cible est une valeur porteuse d'identité (Paper-Not-
+   Poster Rule) : même traitement display que les titres, pas le corps. */
 .target-pseudo {
+  font-family: var(--display);
   font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
   color: var(--text-h);
   margin-bottom: 16px;
+  text-wrap: balance;
 }
 
 #pending-claim-banner {
@@ -338,6 +389,25 @@ ul#player-list {
   background: var(--accent-bg);
   border-radius: 8px;
   color: var(--text-h);
+}
+
+/* Le seul moment animé de cet écran : la nouvelle est là, elle glisse en
+   place plutôt que d'apparaître d'un coup — la partie a changé sans toi. */
+@media (prefers-reduced-motion: no-preference) {
+  #pending-claim-banner {
+    animation: claim-arrive 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+
+@keyframes claim-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 /* --- Écran d'accueil : la fiche est posée sur le colis, le titre déborde
@@ -463,6 +533,25 @@ ul#player-list {
   background: transparent;
   padding: 2px 0;
   width: 6ch;
+}
+
+/* Variante d'affichage (lobby) : la même étiquette-cadeau, agrandie,
+   pour un code qu'on lit à voix haute plutôt qu'on ne tape. */
+.room-code-tag--display {
+  padding: 10px 20px 10px 14px;
+  gap: 10px;
+}
+
+.room-code-tag--display .hole {
+  width: 11px;
+  height: 11px;
+}
+
+.room-code-share {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 15px;
 }
 
 #home-error {

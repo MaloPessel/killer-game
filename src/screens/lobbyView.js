@@ -26,7 +26,13 @@ export function renderLobbyView(container, { room, uid }) {
   container.innerHTML = `
     <section id="lobby">
       <h1 tabindex="-1">En attente des joueurs</h1>
-      <p>Code à partager : <span class="room-code">${room.code}</span></p>
+      <p class="room-code-share">
+        Code à partager
+        <span class="room-code-tag room-code-tag--display">
+          <span class="hole" aria-hidden="true"></span>
+          <span class="room-code">${room.code}</span>
+        </span>
+      </p>
 
       <ul id="player-list">
         ${playerEntries
@@ -34,8 +40,8 @@ export function renderLobbyView(container, { room, uid }) {
             ([playerUid, player]) => `
               <li>
                 ${escapeHtml(player.pseudo)}
-                ${playerUid === room.hostUid ? ' — hôte' : ''}
-                ${playerUid === uid ? ' (toi)' : ''}
+                ${playerUid === room.hostUid ? '<span class="tag-chip">hôte</span>' : ''}
+                ${playerUid === uid ? '<span class="tag-chip tag-chip--self">toi</span>' : ''}
               </li>
             `
           )
