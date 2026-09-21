@@ -1,8 +1,8 @@
 import { declareKill, confirmKill } from '../data/index.js'
 import { MISSIONS } from '../game/missions.js'
 
-function missionText(missionId) {
-  return MISSIONS.find((mission) => mission.id === missionId)?.text ?? missionId
+function missionText(missionId, customMissions = {}) {
+  return MISSIONS.find((mission) => mission.id === missionId)?.text ?? customMissions[missionId]?.text ?? missionId
 }
 
 export function renderGameView(container, { room, uid }) {
@@ -32,7 +32,7 @@ export function renderGameView(container, { room, uid }) {
         <h2>Ta cible</h2>
         <p class="target-pseudo">${escapeHtml(target?.pseudo ?? '?')}</p>
         <h2>Ta mission</h2>
-        <p>${escapeHtml(missionText(me.missionId))}</p>
+        <p>${escapeHtml(missionText(me.missionId, room.customMissions))}</p>
       </div>
 
       ${
