@@ -6,8 +6,11 @@ function missionText(missionId, customMissions = {}) {
 }
 
 export function renderGameView(container, { room, uid }) {
-  const me = room.players[uid]
-  const target = room.players[me.targetUid]
+  // targetUid/missionId vivent sous room.private[uid] (lecture verrouillée
+  // au propriétaire côté rules) plutôt que dans room.players[uid], qui reste
+  // public — voir database.rules.json et roomsRepository.firebase.js.
+  const myPrivate = room.private?.[uid]
+  const target = room.players[myPrivate?.targetUid]
   const claimOnMe = room.claims[uid]
   const myPendingClaim = Object.values(room.claims).find(
     (claim) => claim.killerUid === uid && claim.status === 'pending'
@@ -32,7 +35,7 @@ export function renderGameView(container, { room, uid }) {
         <h2>Ta cible</h2>
         <p class="target-pseudo">${escapeHtml(target?.pseudo ?? '?')}</p>
         <h2>Ta mission</h2>
-        <p>${escapeHtml(missionText(me.missionId, room.customMissions))}</p>
+        <p>${escapeHtml(missionText(myPrivate?.missionId, room.customMissions))}</p>
       </div>
 
       ${

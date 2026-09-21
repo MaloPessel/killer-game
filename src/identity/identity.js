@@ -1,19 +1,28 @@
-const STORAGE_KEY = 'killer:uid'
+import { signInAnonymously, setPersistence, browserLocalPersistence } from 'firebase/auth'
+import { auth } from '../firebase/app.js'
+
+// Session Firebase Auth mise en cache pour ne lancer signInAnonymously()
+// qu'une fois par onglet, même si getPlayerUid() est appelé plusieurs fois
+// avant que la première connexion n'ait fini de résoudre.
+let signInPromise = null
 
 /**
- * Identité du joueur local, isolée par onglet (sessionStorage) plutôt que
- * partagée (localStorage), pour que plusieurs onglets du même navigateur
- * puissent simuler plusieurs joueurs distincts.
+ * Identité du joueur, persistée au niveau du navigateur (browserLocalPersistence,
+ * portée par localStorage) plutôt que par onglet — une vraie partie dure
+ * plusieurs jours, et un joueur doit retrouver son identité (donc sa
+ * cible/mission privées) après avoir fermé puis rouvert l'app, pas
+ * seulement après un simple rechargement de page.
  *
- * Déclarée async dès maintenant, même si l'implémentation est synchrone,
- * pour matcher la signature de signInAnonymously() côté Firebase Auth
- * plus tard sans changer les appelants.
+ * Conséquence assumée : plusieurs onglets du même navigateur partagent
+ * maintenant la même identité (localStorage n'est pas isolé par onglet,
+ * contrairement à sessionStorage/browserSessionPersistence utilisés avant
+ * ce changement) — voir NOTES.md pour l'impact sur le workflow de test
+ * multi-onglets.
  */
 export async function getPlayerUid() {
-  let uid = sessionStorage.getItem(STORAGE_KEY)
-  if (!uid) {
-    uid = crypto.randomUUID()
-    sessionStorage.setItem(STORAGE_KEY, uid)
+  if (!signInPromise) {
+    signInPromise = setPersistence(auth, browserLocalPersistence).then(() => signInAnonymously(auth))
   }
-  return uid
+  const { user } = await signInPromise
+  return user.uid
 }

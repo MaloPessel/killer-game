@@ -1,0 +1,121 @@
+{
+  "rules": {
+    "rooms": {
+      "$code": {
+        ".read": "auth != null",
+        ".write": "auth != null && !data.exists()",
+        ".validate": "(!data.exists() && newData.hasChildren(['code','hostUid','status','createdAt','players']) && newData.child('code').val() === $code && newData.child('hostUid').val() === auth.uid && newData.child('status').val() === 'lobby' && newData.child('winnerUid').val() === null && newData.child('startedAt').val() === null && newData.child('players').hasChild(auth.uid) && newData.child('claims').val() === null && newData.child('customMissions').val() === null) || data.exists()",
+
+        "code": {
+          ".validate": "newData.isString() && newData.val() === $code"
+        },
+
+        "hostUid": {
+          ".validate": "newData.isString()"
+        },
+
+        "createdAt": {
+          ".validate": "newData.isNumber()"
+        },
+
+        "status": {
+          ".write": "auth != null",
+          ".validate": "newData.isString() && ( (newData.val() === 'lobby' && !data.exists()) || (newData.val() === 'playing' && data.val() === 'lobby' && root.child('rooms/'+$code+'/hostUid').val() === auth.uid) || (newData.val() === 'finished' && data.val() === 'playing' && root.child('rooms/'+$code+'/players/'+auth.uid).exists()) )"
+        },
+
+        "winnerUid": {
+          ".write": "auth != null",
+          ".validate": "newData.val() === null || ( newData.isString() && root.child('rooms/'+$code+'/players/'+newData.val()).exists() )"
+        },
+
+        "startedAt": {
+          ".write": "auth != null",
+          ".validate": "newData.val() === null || ( newData.isNumber() && data.val() === null && root.child('rooms/'+$code+'/status').val() === 'playing' )"
+        },
+
+        "players": {
+          "$uid": {
+            ".write": "auth.uid === $uid && (data.exists() || root.child('rooms/'+$code+'/status').val() === 'lobby')",
+            ".validate": "newData.hasChildren(['pseudo','alive','joinedAt'])",
+
+            "pseudo": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 40"
+            },
+            "alive": {
+              ".validate": "newData.isBoolean()"
+            },
+            "joinedAt": {
+              ".validate": "newData.isNumber()"
+            },
+
+            "$other": { ".validate": false }
+          }
+        },
+
+        "claims": {
+          "$victimUid": {
+            ".write": "(!data.exists() && auth.uid === newData.child('killerUid').val()) || (data.exists() && newData.val() === null && (auth.uid === $victimUid || auth.uid === data.child('killerUid').val()))",
+            ".validate": "newData.val() === null || ( newData.hasChildren(['killerUid','missionId','status','declaredAt']) && root.child('rooms/'+$code+'/status').val() === 'playing' && root.child('rooms/'+$code+'/players/'+auth.uid+'/alive').val() === true && root.child('private/'+$code+'/'+auth.uid+'/targetUid').val() === $victimUid )",
+
+            "killerUid": {
+              ".validate": "newData.isString()"
+            },
+            "missionId": {
+              ".validate": "newData.val() === null || newData.isString()"
+            },
+            "status": {
+              ".validate": "newData.val() === 'pending'"
+            },
+            "declaredAt": {
+              ".validate": "newData.isNumber()"
+            },
+
+            "$other": { ".validate": false }
+          }
+        },
+
+        "customMissions": {
+          "$missionId": {
+            ".write": "!data.exists() && auth != null && root.child('rooms/'+$code+'/status').val() === 'lobby' && root.child('rooms/'+$code+'/players/'+auth.uid).exists()",
+            ".validate": "newData.hasChildren(['id','text','authorUid','createdAt'])",
+
+            "id": {
+              ".validate": "newData.val() === $missionId"
+            },
+            "text": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 200"
+            },
+            "authorUid": {
+              ".validate": "newData.val() === auth.uid"
+            },
+            "createdAt": {
+              ".validate": "newData.isNumber()"
+            },
+
+            "$other": { ".validate": false }
+          }
+        },
+
+        "$other": { ".validate": false }
+      }
+    },
+
+    "private": {
+      "$code": {
+        "$uid": {
+          ".read": "auth.uid === $uid",
+          ".write": "auth != null && root.child('rooms/'+$code+'/players/'+auth.uid).exists()",
+
+          "targetUid": {
+            ".validate": "newData.val() === null || (newData.isString() && root.child('rooms/'+$code+'/players/'+newData.val()).exists())"
+          },
+          "missionId": {
+            ".validate": "newData.val() === null || newData.isString()"
+          },
+
+          "$other": { ".validate": false }
+        }
+      }
+    }
+  }
+}
