@@ -9,15 +9,15 @@ function shuffle(array) {
   return result
 }
 
-// Une mission personnalisée écrite par la cible d'un joueur ne doit jamais
-// lui être assignée : il la reconnaîtrait immédiatement (il l'a déjà lue) et
-// sa cible/auteur la reconnaîtrait tout aussi vite en la recevant, ce qui
-// tue la surprise pour cette paire. Les missions de la liste fixe n'ont pas
-// d'`authorUid` et ne sont donc jamais concernées par ce filtre. Si le filtre
-// viderait le pool (petit groupe, peu de missions personnalisées), on retombe
-// sur le pool complet pour ce joueur précis plutôt que de bloquer la partie.
-function poolExcludingAuthor(missionPool, excludedAuthorUid) {
-  const eligible = missionPool.filter((mission) => mission.authorUid !== excludedAuthorUid)
+// Une mission personnalisée ne doit jamais être assignée à son propre auteur
+// (il la connaît déjà, aucune surprise) ni à la cible de son auteur (l'auteur
+// la reconnaîtrait immédiatement en la recevant après le kill). Les missions
+// de la liste fixe n'ont pas d'`authorUid` et ne sont donc jamais concernées
+// par ce filtre. Si le filtre viderait le pool (petit groupe, peu de missions
+// personnalisées), on retombe sur le pool complet pour ce joueur précis
+// plutôt que de bloquer la partie.
+function poolExcludingAuthors(missionPool, excludedAuthorUids) {
+  const eligible = missionPool.filter((mission) => !excludedAuthorUids.includes(mission.authorUid))
   return eligible.length > 0 ? eligible : missionPool
 }
 
@@ -36,7 +36,7 @@ export function buildInitialAssignments(players, missionPool = MISSIONS) {
 
   uids.forEach((uid, index) => {
     const targetUid = uids[(index + 1) % uids.length]
-    const eligiblePool = poolExcludingAuthor(missionPool, targetUid)
+    const eligiblePool = poolExcludingAuthors(missionPool, [uid, targetUid])
     assignments[uid] = {
       targetUid,
       missionId: pickRandomMissionId(eligiblePool),
