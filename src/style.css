@@ -1,18 +1,25 @@
+@import '@fontsource/unbounded/500.css';
+@import '@fontsource/unbounded/700.css';
+@import '@fontsource/unbounded/800.css';
+
 :root {
-  --text: #6b6375;
-  --text-h: #08060d;
-  --bg: #fff;
-  --border: #8d8894;
-  --code-bg: #f4f3ec;
-  --accent: #9100ff;
-  --accent-bg: rgba(145, 0, 255, 0.1);
-  --accent-border: rgba(145, 0, 255, 0.5);
-  --danger: #d1293d;
+  --text: #4a3b22;
+  --text-h: #241a0b;
+  --bg: #e4d3ad;
+  --tag-bg: #f2e4be;
+  --border: #7a6039;
+  --code-bg: #f2e4be;
+  --accent: #7a4c00;
+  --accent-bg: #f2e4be;
+  --accent-border: #a8710a;
+  --ribbon: #d9a22b;
+  --ribbon-ink: #241a0b;
+  --danger: #9e1e28;
   --shadow:
-    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
+    rgba(74, 46, 10, 0.22) 0 10px 15px -3px, rgba(74, 46, 10, 0.12) 0 4px 6px -2px;
 
   --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
+  --display: 'Unbounded', var(--sans);
   --mono: ui-monospace, Consolas, monospace;
 
   font: 18px/145% var(--sans);
@@ -32,34 +39,55 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --text: #9ca3af;
-    --text-h: #f3f4f6;
-    --bg: #16171d;
-    --border: #666977;
-    --code-bg: #1f2028;
-    --accent: #c084fc;
-    --accent-bg: rgba(192, 132, 252, 0.15);
-    --accent-border: rgba(192, 132, 252, 0.5);
-    --danger: #f87171;
+    --text: #c9b893;
+    --text-h: #f1e6cc;
+    --bg: #221a10;
+    --tag-bg: #2e2417;
+    --border: #8a7a5c;
+    --code-bg: #2e2417;
+    --accent: #e0aa3e;
+    --accent-bg: #3a2c10;
+    --accent-border: #b8860b;
+    --ribbon: #e0aa3e;
+    --ribbon-ink: #17110a;
+    --danger: #f2837e;
     --shadow:
-      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
+      rgba(0, 0, 0, 0.45) 0 10px 15px -3px, rgba(0, 0, 0, 0.3) 0 4px 6px -2px;
   }
 }
 
 body {
   margin: 0;
+  /* Grain de papier kraft : bruit subtil, jamais un aplat plat. */
+  background-image:
+    radial-gradient(rgba(74, 46, 10, 0.05) 0.6px, transparent 0.6px),
+    radial-gradient(rgba(74, 46, 10, 0.035) 0.6px, transparent 0.6px);
+  background-size: 3px 3px, 5px 5px;
+  background-position: 0 0, 1.5px 2.5px;
+}
+
+@media (prefers-color-scheme: dark) {
+  body {
+    background-image:
+      radial-gradient(rgba(0, 0, 0, 0.3) 0.6px, transparent 0.6px),
+      radial-gradient(rgba(0, 0, 0, 0.2) 0.6px, transparent 0.6px);
+    background-size: 3px 3px, 5px 5px;
+    background-position: 0 0, 1.5px 2.5px;
+  }
 }
 
 h1,
 h2 {
-  font-family: var(--heading);
-  font-weight: 500;
+  font-family: var(--display);
+  font-weight: 800;
+  letter-spacing: -0.01em;
   color: var(--text-h);
+  text-wrap: balance;
 }
 
 h1 {
   font-size: 40px;
-  letter-spacing: -1.2px;
+  line-height: 108%;
   margin: 0 0 24px;
   @media (max-width: 1024px) {
     font-size: 32px;
@@ -69,14 +97,15 @@ h1 {
 /* Titres et messages focusés par script (gestion de focus entre écrans) :
    pas d'ordre de tabulation propre, mais doivent rester visibles au focus. */
 [tabindex='-1']:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-border);
   outline-offset: 4px;
   border-radius: 2px;
 }
 h2 {
-  font-size: 22px;
-  line-height: 118%;
-  letter-spacing: -0.22px;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 120%;
+  letter-spacing: -0.005em;
   margin: 0 0 12px;
 }
 p {
@@ -91,7 +120,8 @@ code {
   font-size: 15px;
   line-height: 135%;
   padding: 4px 8px;
-  background: var(--code-bg);
+  background: var(--tag-bg);
+  border: 1px solid var(--border);
 }
 
 #app {
@@ -109,13 +139,62 @@ section {
   gap: 24px;
 }
 
+/* Un formulaire = un colis qu'on vient de déchirer pour l'ouvrir : bord
+   arraché en bas, jamais de coin arrondi (refuse le langage "carte molle"
+   par défaut des apps de soirée). */
 form {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 20px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  padding: 28px 20px 28px;
+  position: relative;
+  background: var(--tag-bg);
+  border: 2px solid var(--border);
+  border-radius: 3px 3px 0 0;
+  box-shadow: var(--shadow);
+  clip-path: polygon(
+    0% 0%,
+    100% 0%,
+    100% 98.15%,
+    96.15% 98.1%,
+    92.31% 95.05%,
+    88.46% 97.49%,
+    84.62% 96.83%,
+    80.77% 95.13%,
+    76.92% 98.55%,
+    73.08% 94.65%,
+    69.23% 92.01%,
+    65.38% 93.69%,
+    61.54% 93.89%,
+    57.69% 96.78%,
+    53.85% 95.77%,
+    50% 94.03%,
+    46.15% 93.78%,
+    42.31% 94.76%,
+    38.46% 98.2%,
+    34.62% 94.73%,
+    30.77% 89.6%,
+    26.92% 97.79%,
+    23.08% 95.04%,
+    19.23% 93.37%,
+    15.38% 99.01%,
+    11.54% 98.64%,
+    7.69% 94.87%,
+    3.85% 97.77%,
+    0% 92.28%
+  );
+}
+
+/* Couture : la ficelle qui aurait fermé le paquet, à même le bord haut
+   de la carte — pas un séparateur de contenu interne. */
+form::before {
+  content: '';
+  position: absolute;
+  top: 11px;
+  left: 16px;
+  right: 16px;
+  height: 0;
+  border-top: 2px dashed var(--border);
 }
 
 label {
@@ -138,8 +217,9 @@ fieldset {
   gap: 10px;
   margin: 0;
   padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  background: var(--tag-bg);
+  border: 2px solid var(--border);
+  border-radius: 6px;
 }
 
 legend {
@@ -152,31 +232,56 @@ input {
   font: inherit;
   padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 4px;
   background: var(--bg);
   color: var(--text-h);
+
+  &:focus-visible {
+    outline: 2px solid var(--accent-border);
+    outline-offset: 1px;
+  }
+}
+
+::selection {
+  background: var(--ribbon);
+  color: var(--ribbon-ink);
 }
 
 input.code-input {
   text-transform: uppercase;
+  font-family: var(--mono);
+  letter-spacing: 2px;
 }
 
+/* Le ruban : la seule couleur qui bouge, réservée à l'action possible.
+   Remplissage plein (pas juste un contour) pour qu'il se détache vraiment
+   du papier kraft de la carte, pas juste une variante plus pâle du fond. */
 button {
   font: inherit;
-  font-size: 16px;
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: 0.01em;
   padding: 13px 20px;
-  border-radius: 6px;
-  border: 2px solid transparent;
-  color: var(--accent);
-  background: var(--accent-bg);
+  border-radius: 3px;
+  border: 2px solid var(--ribbon-ink);
+  color: var(--ribbon-ink);
+  background: var(--ribbon);
+  box-shadow: var(--shadow);
   cursor: pointer;
-  transition: border-color 0.3s;
+  transition:
+    transform 0.15s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.15s;
 
   &:hover:not(:disabled) {
-    border-color: var(--accent-border);
+    transform: translateY(-1px);
+  }
+  &:active:not(:disabled) {
+    transform: translateY(1px) scale(0.98);
+    box-shadow: none;
   }
   &:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--accent-border);
     outline-offset: 2px;
   }
   &:disabled {
@@ -195,8 +300,9 @@ ul#player-list {
 
   li {
     padding: 10px 12px;
+    background: var(--tag-bg);
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: 4px;
   }
 }
 
@@ -215,7 +321,8 @@ ul#player-list {
 
 #target-card {
   padding: 20px;
-  border: 1px solid var(--border);
+  background: var(--tag-bg);
+  border: 2px solid var(--border);
   border-radius: 8px;
 }
 
@@ -231,4 +338,133 @@ ul#player-list {
   background: var(--accent-bg);
   border-radius: 8px;
   color: var(--text-h);
+}
+
+/* --- Écran d'accueil : la fiche est posée sur le colis, le titre déborde
+   sur le bord arraché plutôt que de flotter au-dessus. --- */
+#home {
+  gap: 0;
+}
+
+/* Le titre déborde sur son propre bord arraché, comme imprimé à même
+   l'emballage — le même langage que les deux paquets ci-dessous. */
+#home .masthead {
+  position: relative;
+  padding: 8px 4px 44px;
+  margin-bottom: 40px;
+  background: var(--tag-bg);
+  isolation: isolate;
+  clip-path: polygon(
+    0% 0%,
+    100% 0%,
+    100% 92.28%,
+    96.15% 97.77%,
+    92.31% 94.87%,
+    88.46% 98.64%,
+    84.62% 99.01%,
+    80.77% 93.37%,
+    76.92% 95.04%,
+    73.08% 97.79%,
+    69.23% 89.6%,
+    65.38% 94.73%,
+    61.54% 98.2%,
+    57.69% 94.76%,
+    53.85% 93.78%,
+    50% 94.03%,
+    46.15% 95.77%,
+    42.31% 96.78%,
+    38.46% 93.89%,
+    34.62% 93.69%,
+    30.77% 92.01%,
+    26.92% 94.65%,
+    23.08% 98.55%,
+    19.23% 95.13%,
+    15.38% 96.83%,
+    11.54% 97.49%,
+    7.69% 95.05%,
+    3.85% 98.1%,
+    0% 98.15%
+  );
+}
+
+/* Coin d'étiquette qui se décolle : rappelle que tout ceci est posé sur
+   le paquet, pas juste une carte plate. */
+#home .masthead::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 34px;
+  height: 34px;
+  background: linear-gradient(
+    135deg,
+    var(--bg) 50%,
+    color-mix(in srgb, var(--border) 45%, var(--bg)) 51%
+  );
+  clip-path: polygon(100% 0%, 0% 0%, 100% 100%);
+  box-shadow: -3px 3px 5px rgba(74, 46, 10, 0.25);
+}
+
+#home h1 {
+  font-size: 44px;
+  margin: 0;
+  @media (max-width: 1024px) {
+    font-size: 34px;
+  }
+}
+
+#home .tagline {
+  margin-top: 10px;
+  font-size: 15px;
+  color: var(--text);
+  max-width: 46ch;
+}
+
+#home .forms {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  align-items: start;
+
+  @media (max-width: 640px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+#home form {
+  margin: 0;
+  position: relative;
+}
+
+/* Étiquette-ficelle : le code de room pend comme une étiquette-cadeau. */
+.room-code-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  align-self: flex-start;
+  padding: 6px 12px 6px 8px;
+  background: var(--code-bg);
+  border: 1.5px solid var(--border);
+  border-radius: 3px 10px 10px 3px;
+  transform: rotate(-2deg);
+}
+
+.room-code-tag .hole {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--bg);
+  border: 1.5px solid var(--border);
+  flex: none;
+}
+
+.room-code-tag input.code-input {
+  border: none;
+  background: transparent;
+  padding: 2px 0;
+  width: 6ch;
+}
+
+#home-error {
+  margin-top: 16px;
 }
