@@ -1,10 +1,12 @@
 import { readJSON, writeJSON, subscribe } from './localTransport.js'
 import { buildInitialAssignments } from '../game/assignment.js'
 import { applyKillConfirmation } from '../game/claims.js'
+import { resolveMissionPool } from '../game/missions.js'
 import { getPlayerUid } from '../identity/identity.js'
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' // sans 0/O/1/I
 export const MIN_PLAYERS_TO_START = 3
+export const MAX_MISSION_TEXT_LENGTH = 200
 
 function roomKey(code) {
   return `killer:rooms:${code}`
@@ -22,6 +24,10 @@ function generateRoomCode() {
     code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)]
   }
   return code
+}
+
+function generateMissionId() {
+  return `custom-${crypto.randomUUID()}`
 }
 
 function readRoom(code) {
@@ -64,6 +70,7 @@ export async function createRoom({ uid, pseudo }) {
       [uid]: { pseudo, alive: true, targetUid: null, missionId: null, joinedAt: Date.now() },
     },
     claims: {},
+    customMissions: {},
   }
 
   writeRoom(room)
@@ -95,7 +102,25 @@ export function subscribeToRoom(code, callback) {
   return subscribe(roomKey(code), callback)
 }
 
-export async function startGame({ uid, code }) {
+export async function addCustomMission({ uid, code, text }) {
+  const room = readRoom(code)
+  if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
+  if (room.status !== 'lobby') throw failure('ROOM_NOT_IN_LOBBY', "La partie n'est plus en lobby.")
+  if (!room.players[uid]) throw failure('PLAYER_NOT_FOUND', 'Joueur introuvable dans cette room.')
+
+  const trimmed = text.trim()
+  if (!trimmed) throw failure('MISSION_TEXT_REQUIRED', 'Le texte de la mission ne peut pas être vide.')
+  if (trimmed.length > MAX_MISSION_TEXT_LENGTH) {
+    throw failure('MISSION_TEXT_TOO_LONG', `Le texte de la mission ne peut pas dépasser ${MAX_MISSION_TEXT_LENGTH} caractères.`)
+  }
+
+  const missionId = generateMissionId()
+  room.customMissions[missionId] = { id: missionId, text: trimmed, authorUid: uid, createdAt: Date.now() }
+
+  writeRoom(room)
+}
+
+export async function startGame({ uid, code, missionMode = 'fixed' }) {
   const room = readRoom(code)
   if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
   if (room.status !== 'lobby') throw failure('ROOM_NOT_IN_LOBBY', "La partie n'est plus en lobby.")
@@ -106,7 +131,12 @@ export async function startGame({ uid, code }) {
     throw failure('NOT_ENOUGH_PLAYERS', `Il faut au moins ${MIN_PLAYERS_TO_START} joueurs.`)
   }
 
-  const assignments = buildInitialAssignments(room.players)
+  const missionPool = resolveMissionPool(missionMode, Object.values(room.customMissions ?? {}))
+  if (missionPool.length === 0) {
+    throw failure('NO_MISSIONS_AVAILABLE', 'Aucune mission disponible pour ce mode.')
+  }
+
+  const assignments = buildInitialAssignments(room.players, missionPool)
   for (const [playerUid, assignment] of Object.entries(assignments)) {
     room.players[playerUid] = { ...room.players[playerUid], ...assignment }
   }
