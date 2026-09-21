@@ -1,4 +1,4 @@
-import { declareKill } from '../data/index.js'
+import { declareKill, confirmKill } from '../data/index.js'
 import { MISSIONS } from '../game/missions.js'
 
 function missionText(missionId) {
@@ -22,7 +22,7 @@ export function renderGameView(container, { room, uid }) {
           ? `
             <div id="pending-claim-banner" role="alert">
               <p><strong>${escapeHtml(room.players[claimOnMe.killerUid]?.pseudo ?? '?')}</strong> prétend t'avoir éliminé.</p>
-              <p>La confirmation arrive au Lot 4 — pour l'instant c'est juste affiché.</p>
+              <button id="confirm-kill-btn">Confirmer mon élimination</button>
             </div>
           `
           : ''
@@ -51,6 +51,18 @@ export function renderGameView(container, { room, uid }) {
       const errorEl = container.querySelector('#game-error')
       try {
         await declareKill({ code: room.code, killerUid: uid })
+      } catch (err) {
+        errorEl.textContent = err.message
+      }
+    })
+  }
+
+  const confirmBtn = container.querySelector('#confirm-kill-btn')
+  if (confirmBtn) {
+    confirmBtn.addEventListener('click', async () => {
+      const errorEl = container.querySelector('#game-error')
+      try {
+        await confirmKill({ code: room.code, victimUid: uid })
       } catch (err) {
         errorEl.textContent = err.message
       }

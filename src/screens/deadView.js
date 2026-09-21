@@ -1,0 +1,8 @@
+export function renderDeadView(container) {
+  container.innerHTML = `
+    <section id="dead">
+      <h1>Tu es éliminé</h1>
+      <p>Ta cible a confirmé ton élimination. Attends la fin de la partie pour connaître le résultat.</p>
+    </section>
+  `
+}

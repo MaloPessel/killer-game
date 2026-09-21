@@ -3,6 +3,8 @@ import { subscribeToRoom } from '../data/index.js'
 import { deriveViewState } from '../game/deriveViewState.js'
 import { renderLobbyView } from './lobbyView.js'
 import { renderGameView } from './gameView.js'
+import { renderDeadView } from './deadView.js'
+import { renderFinishedView } from './finishedView.js'
 
 /**
  * Monte l'écran "room" : s'abonne en live à la room et redélègue au
@@ -48,10 +50,10 @@ function renderForState(container, room, uid, code) {
       renderGameView(container, { room, uid })
       break
     case 'dead':
-      container.innerHTML = `<section><p>Tu es éliminé — arrive au Lot 4.</p></section>`
+      renderDeadView(container)
       break
     case 'finished':
-      container.innerHTML = `<section><p>Partie terminée — arrive au Lot 4.</p></section>`
+      renderFinishedView(container, { room, uid })
       break
   }
 }
