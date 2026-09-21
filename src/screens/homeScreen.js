@@ -5,7 +5,7 @@ import { navigate } from '../router.js'
 export function renderHomeScreen(container) {
   container.innerHTML = `
     <section id="home">
-      <h1>Le jeu du Killer</h1>
+      <h1 tabindex="-1">Le jeu du Killer</h1>
 
       <form id="create-form">
         <h2>Créer une partie</h2>
@@ -24,7 +24,7 @@ export function renderHomeScreen(container) {
         </label>
         <label>
           Code de la room
-          <input name="code" required autocomplete="off" maxlength="4" style="text-transform: uppercase" />
+          <input name="code" class="code-input" required autocomplete="off" maxlength="4" />
         </label>
         <button type="submit">Rejoindre</button>
       </form>

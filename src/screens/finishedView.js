@@ -4,7 +4,7 @@ export function renderFinishedView(container, { room, uid }) {
 
   container.innerHTML = `
     <section id="finished">
-      <h1>Partie terminée</h1>
+      <h1 tabindex="-1">Partie terminée</h1>
       <p>
         ${
           isWinner

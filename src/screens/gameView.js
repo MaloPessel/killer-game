@@ -15,7 +15,7 @@ export function renderGameView(container, { room, uid }) {
 
   container.innerHTML = `
     <section id="game">
-      <h1>En chasse</h1>
+      <h1 tabindex="-1">En chasse</h1>
 
       ${
         claimOnMe?.status === 'pending'

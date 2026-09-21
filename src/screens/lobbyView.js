@@ -7,7 +7,7 @@ export function renderLobbyView(container, { room, uid }) {
 
   container.innerHTML = `
     <section id="lobby">
-      <h1>En attente des joueurs</h1>
+      <h1 tabindex="-1">En attente des joueurs</h1>
       <p>Code à partager : <span class="room-code">${room.code}</span></p>
 
       <ul id="player-list">
