@@ -69,7 +69,7 @@ function renderForState(container, room, uid, code, previousState) {
     case 'not-found':
       container.innerHTML = `
         <section>
-          <p id="room-not-found" role="alert" tabindex="-1">Room "${code}" introuvable.</p>
+          <p id="room-not-found" role="alert" tabindex="-1">Room "${escapeHtml(code)}" introuvable.</p>
           <a href="#/">Retour à l'accueil</a>
         </section>
       `
@@ -96,4 +96,10 @@ function renderForState(container, room, uid, code, previousState) {
   }
 
   return state
+}
+
+function escapeHtml(str) {
+  const div = document.createElement('div')
+  div.textContent = str
+  return div.innerHTML
 }
