@@ -8,6 +8,15 @@ import { startGame, addCustomMission, MIN_PLAYERS_TO_START, MAX_MISSION_TEXT_LEN
 // d'un champ texte focus que screenFocus.js sait préserver.
 let selectedMissionMode = 'fixed'
 
+// À appeler par roomScreen.js à chaque entrée dans une room (code différent
+// ou ré-entrée) : sans ça, une sélection faite dans une room quittée sans
+// démarrer resterait affichée dans la room suivante, potentiellement encore
+// cochée sur "custom" alors que cette nouvelle room n'a aucune mission
+// personnalisée (radio à la fois disabled et checked).
+export function resetSelectedMissionMode() {
+  selectedMissionMode = 'fixed'
+}
+
 export function renderLobbyView(container, { room, uid }) {
   const isHost = uid === room.hostUid
   const playerEntries = Object.entries(room.players)

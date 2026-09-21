@@ -1,7 +1,7 @@
 import { getPlayerUid } from '../identity/identity.js'
 import { subscribeToRoom } from '../data/index.js'
 import { deriveViewState } from '../game/deriveViewState.js'
-import { renderLobbyView } from './lobbyView.js'
+import { renderLobbyView, resetSelectedMissionMode } from './lobbyView.js'
 import { renderGameView } from './gameView.js'
 import { renderDeadView } from './deadView.js'
 import { renderFinishedView } from './finishedView.js'
@@ -21,6 +21,13 @@ const FOCUS_TARGET_BY_STATE = {
  * de nettoyage à appeler quand on quitte la route (désabonnement).
  */
 export function renderRoomScreen(container, code) {
+  // Appelé une fois par entrée dans une room (main.js recrée l'écran à
+  // chaque hashchange vers #/room/:code, y compris d'une room vers une
+  // autre) : c'est le point naturel pour repartir d'un état local propre,
+  // ici la sélection de mode de mission de lobbyView.js, qui sinon
+  // survivrait à un changement de room dans le même onglet.
+  resetSelectedMissionMode()
+
   let unsubscribe = null
   let cancelled = false
   // null au départ : le premier état reçu (lobby/playing/...) est donc
