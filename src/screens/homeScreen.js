@@ -1,5 +1,5 @@
 import { getPlayerUid } from '../identity/identity.js'
-import { createRoom, joinRoom } from '../data/index.js'
+import { createRoom, joinRoom, MAX_PSEUDO_LENGTH } from '../data/index.js'
 import { navigate } from '../router.js'
 
 export function renderHomeScreen(container) {
@@ -15,7 +15,7 @@ export function renderHomeScreen(container) {
           <h2>Créer une partie</h2>
           <label>
             Pseudo
-            <input name="pseudo" required autocomplete="off" />
+            <input name="pseudo" required autocomplete="off" maxlength="${MAX_PSEUDO_LENGTH}" />
           </label>
           <button type="submit">Créer une partie</button>
         </form>
@@ -24,7 +24,7 @@ export function renderHomeScreen(container) {
           <h2>Rejoindre une partie</h2>
           <label>
             Pseudo
-            <input name="pseudo" required autocomplete="off" />
+            <input name="pseudo" required autocomplete="off" maxlength="${MAX_PSEUDO_LENGTH}" />
           </label>
           <label>
             Code de la room

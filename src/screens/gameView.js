@@ -10,6 +10,13 @@ export function renderGameView(container, { room, uid }) {
   // au propriétaire côté rules) plutôt que dans room.players[uid], qui reste
   // public — voir database.rules.json et roomsRepository.firebase.js.
   const myPrivate = room.private?.[uid]
+  // Tant que status === 'playing' est déjà atteignable côté UI (deriveViewState),
+  // targetUid/missionId sont toujours écrits ensemble côté serveur avant que
+  // 'playing' ne soit visible (voir startGame) — un targetUid/missionId
+  // encore null ici ne peut donc venir que du listener private/{code}/{uid}
+  // de CE client qui n'a pas encore livré son premier instantané (reload en
+  // pleine partie, reconnexion), jamais d'une vraie absence de données.
+  const privateLoading = !myPrivate || myPrivate.targetUid == null || myPrivate.missionId == null
   const target = room.players[myPrivate?.targetUid]
   const claimOnMe = room.claims[uid]
   const myPendingClaim = Object.values(room.claims).find(
@@ -33,15 +40,17 @@ export function renderGameView(container, { room, uid }) {
 
       <div id="target-card">
         <h2>Ta cible</h2>
-        <p class="target-pseudo">${escapeHtml(target?.pseudo ?? '?')}</p>
+        <p class="target-pseudo">${privateLoading ? 'Chargement…' : escapeHtml(target?.pseudo ?? '?')}</p>
         <h2>Ta mission</h2>
-        <p>${escapeHtml(missionText(myPrivate?.missionId, room.customMissions))}</p>
+        <p>${privateLoading ? 'Chargement de ta mission…' : escapeHtml(missionText(myPrivate.missionId, room.customMissions))}</p>
       </div>
 
       ${
-        myPendingClaim
-          ? `<p>Kill déclaré, en attente que ${escapeHtml(target?.pseudo ?? 'ta cible')} le confirme…</p>`
-          : `<button id="declare-kill-btn">J'ai éliminé ma cible</button>`
+        privateLoading
+          ? ''
+          : myPendingClaim
+            ? `<p>Kill déclaré, en attente que ${escapeHtml(target?.pseudo ?? 'ta cible')} le confirme…</p>`
+            : `<button id="declare-kill-btn">J'ai éliminé ma cible</button>`
       }
 
       <p id="game-error" role="alert"></p>

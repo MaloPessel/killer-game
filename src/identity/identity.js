@@ -3,7 +3,10 @@ import { auth } from '../firebase/app.js'
 
 // Session Firebase Auth mise en cache pour ne lancer signInAnonymously()
 // qu'une fois par onglet, même si getPlayerUid() est appelé plusieurs fois
-// avant que la première connexion n'ait fini de résoudre.
+// avant que la première connexion n'ait fini de résoudre. Un échec n'est en
+// revanche jamais mis en cache durablement (voir plus bas) : sinon une
+// coupure réseau au tout premier appel condamnerait l'identité du joueur
+// pour le reste de la session de l'onglet, sans plus jamais retenter.
 let signInPromise = null
 
 /**
@@ -21,7 +24,15 @@ let signInPromise = null
  */
 export async function getPlayerUid() {
   if (!signInPromise) {
-    signInPromise = setPersistence(auth, browserLocalPersistence).then(() => signInAnonymously(auth))
+    signInPromise = setPersistence(auth, browserLocalPersistence)
+      .then(() => signInAnonymously(auth))
+      .catch((err) => {
+        // Ne jamais laisser une tentative ratée figée en cache : le prochain
+        // appelant doit relancer un vrai signInAnonymously(), pas ré-attendre
+        // indéfiniment la même promesse déjà rejetée.
+        signInPromise = null
+        throw err
+      })
   }
   const { user } = await signInPromise
   return user.uid

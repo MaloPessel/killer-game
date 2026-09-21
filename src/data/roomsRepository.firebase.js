@@ -7,11 +7,23 @@ import { resolveMissionPool } from '../game/missions.js'
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' // sans 0/O/1/I
 export const MIN_PLAYERS_TO_START = 3
 export const MAX_MISSION_TEXT_LENGTH = 200
+export const MAX_PSEUDO_LENGTH = 40
 
 function failure(code, message) {
   const error = new Error(message)
   error.code = code
   return error
+}
+
+// Miroir applicatif de players/$uid/pseudo.validate (database.rules.json) :
+// sans ce garde-fou, un pseudo trop long n'était rejeté que par la règle au
+// moment de l'écriture, laissant fuiter une erreur Firebase brute jusqu'à
+// l'UI plutôt que ce message applicatif.
+function assertValidPseudo(pseudo) {
+  if (!pseudo) throw failure('PSEUDO_REQUIRED', 'Le pseudo ne peut pas être vide.')
+  if (pseudo.length > MAX_PSEUDO_LENGTH) {
+    throw failure('PSEUDO_TOO_LONG', `Le pseudo ne peut pas dépasser ${MAX_PSEUDO_LENGTH} caractères.`)
+  }
 }
 
 function generateRoomCode() {
@@ -34,16 +46,8 @@ function privateRef(code, uid) {
   return ref(db, `private/${code}/${uid}`)
 }
 
-// Lot 2 : createRoom/joinRoom/getRoom/subscribeToRoom uniquement. Le reste
-// est stubé le temps des lots suivants — voir le plan Firebase pour le
-// découpage exact.
-function notImplemented(name) {
-  return async () => {
-    throw failure('NOT_IMPLEMENTED', `${name} n'est pas encore implémenté côté Firebase (lot à venir).`)
-  }
-}
-
 export async function createRoom({ uid, pseudo }) {
+  assertValidPseudo(pseudo)
   const now = Date.now()
 
   // Contrairement à la version locale (lit tous les codes existants pour
@@ -73,6 +77,7 @@ export async function createRoom({ uid, pseudo }) {
 }
 
 export async function joinRoom({ uid, pseudo, code }) {
+  assertValidPseudo(pseudo)
   const room = await getRoom(code)
   if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
 
@@ -85,10 +90,28 @@ export async function joinRoom({ uid, pseudo, code }) {
   // lisible/écrivable par lui (voir database.rules.json), jamais besoin de
   // toucher aux autres joueurs. currentData non nul = déjà membre, no-op
   // idempotent comme en local (le pseudo n'est pas mis à jour sur un rejoin).
-  await runTransaction(ref(db, `rooms/${code}/players/${uid}`), (current) => {
-    if (current !== null) return undefined
-    return { pseudo, alive: true, joinedAt: Date.now() }
-  })
+  try {
+    await runTransaction(ref(db, `rooms/${code}/players/${uid}`), (current) => {
+      if (current !== null) return undefined
+      return { pseudo, alive: true, joinedAt: Date.now() }
+    })
+  } catch (err) {
+    // Le check `room.status !== 'lobby'` ci-dessus lit un instantané qui
+    // peut être dépassé au moment où cette transaction commit réellement :
+    // si le statut quitte 'lobby' entre les deux (l'hôte démarre la partie
+    // pendant que ce join est en vol), la règle players/$uid le refuse
+    // elle-même — et un refus de règle fait *rejeter* runTransaction plutôt
+    // que résoudre `{committed:false}` (réservé à l'abandon local de
+    // l'update function ci-dessus). Sur ce chemin précis, `auth.uid === $uid`
+    // est garanti par construction (uid vient de l'appelant lui-même), donc
+    // un PERMISSION_DENIED ne peut venir que de la condition de statut :
+    // on le remappe vers le même code applicatif que le check statique,
+    // plutôt que de laisser fuiter l'erreur Firebase brute jusqu'à l'UI.
+    if (err.code === 'PERMISSION_DENIED') {
+      throw failure('ROOM_ALREADY_STARTED', 'La partie a déjà commencé.')
+    }
+    throw err
+  }
 
   return { code }
 }
@@ -145,14 +168,26 @@ export function subscribeToRoom(code, callback) {
     emit()
   })
 
-  getPlayerUid().then((uid) => {
-    if (cancelled) return
-    myUid = uid
-    unsubscribePrivate = onValue(privateRef(code, uid), (snapshot) => {
-      latestPrivate = snapshot.exists() ? snapshot.val() : null
-      emit()
+  getPlayerUid()
+    .then((uid) => {
+      if (cancelled) return
+      myUid = uid
+      unsubscribePrivate = onValue(privateRef(code, uid), (snapshot) => {
+        latestPrivate = snapshot.exists() ? snapshot.val() : null
+        emit()
+      })
     })
-  })
+    .catch((err) => {
+      // En pratique quasi jamais atteint : le seul appelant (roomScreen.js)
+      // n'invoque subscribeToRoom qu'après avoir lui-même déjà résolu
+      // getPlayerUid() avec succès, donc ce second appel ne fait que
+      // ré-attendre la même promesse déjà résolue (voir identity.js). On
+      // journalise quand même plutôt que de laisser un rejet de promesse
+      // non catché : sans private/{code}/{uid} souscrit, la room continue
+      // de s'afficher (room-listener toujours actif) mais sans cible ni
+      // mission tant que ça n'est pas résolu — pas un échec silencieux total.
+      console.error('subscribeToRoom: échec de getPlayerUid() pour le listener privé :', err)
+    })
 
   return () => {
     cancelled = true
@@ -183,12 +218,26 @@ export async function addCustomMission({ uid, code, text }) {
   // Ici, l'écriture est bornée à sa propre feuille neuve, aucune collision
   // possible.
   const missionId = generateMissionId()
-  await set(ref(db, `rooms/${code}/customMissions/${missionId}`), {
-    id: missionId,
-    text: trimmed,
-    authorUid: uid,
-    createdAt: Date.now(),
-  })
+  try {
+    await set(ref(db, `rooms/${code}/customMissions/${missionId}`), {
+      id: missionId,
+      text: trimmed,
+      authorUid: uid,
+      createdAt: Date.now(),
+    })
+  } catch (err) {
+    // Même schéma de course que joinRoom ci-dessus : `room.status !== 'lobby'`
+    // a été vérifié sur un instantané qui peut être dépassé au moment du
+    // commit — si l'hôte démarre la partie pendant que cet envoi est en vol,
+    // la règle customMissions/$missionId (qui exige status === 'lobby' au
+    // moment de l'écriture) le refuse elle-même. `missionId` étant un uuid
+    // neuf et `uid` déjà vérifié membre juste au-dessus, le seul refus
+    // plausible sur ce chemin est bien cette condition de statut.
+    if (err.code === 'PERMISSION_DENIED') {
+      throw failure('ROOM_NOT_IN_LOBBY', "La partie n'est plus en lobby.")
+    }
+    throw err
+  }
 }
 
 export async function startGame({ uid, code, missionMode = 'fixed' }) {
@@ -202,33 +251,54 @@ export async function startGame({ uid, code, missionMode = 'fixed' }) {
     throw failure('NOT_ENOUGH_PLAYERS', `Il faut au moins ${MIN_PLAYERS_TO_START} joueurs.`)
   }
 
+  // Vérifié avant la transition ci-dessous, jamais après : si on le vérifiait
+  // une fois `status` déjà passé à 'starting', un échec ici laisserait la room
+  // coincée en 'starting' pour de bon (aucun chemin de retour à 'lobby'). Basé
+  // sur l'instantané déjà lu — une mission soumise dans la toute petite fenêtre
+  // avant la transition n'est simplement pas vue par resolveMissionPool, sans
+  // conséquence pire qu'un pool légèrement en retard (cf. addCustomMission,
+  // dont la règle de write bloque de toute façon toute nouvelle soumission dès
+  // que `status` quitte 'lobby').
   const missionPool = resolveMissionPool(missionMode, Object.values(room.customMissions ?? {}))
   if (missionPool.length === 0) {
     throw failure('NO_MISSIONS_AVAILABLE', 'Aucune mission disponible pour ce mode.')
   }
 
-  // buildInitialAssignments est pure/sans I/O (game/assignment.js), réutilisée
-  // telle quelle. Calculée sur l'instantané déjà lu ; une jointure qui se
-  // glisserait dans la toute petite fenêtre avant la transaction ci-dessous
-  // resterait sans cible assignée — même classe de risque que documentée au
-  // plan pour ce lot (pas de couche de réconciliation serveur), pas traitée.
-  const assignments = buildInitialAssignments(room.players, missionPool)
-
-  // Seule partie sensible à la concurrence : un double-démarrage (double-clic
-  // hôte, ou deux appels qui se chevauchent). Bornée à la seule feuille
-  // `status`, toujours publique — les écritures privées qui suivent n'ont pas
-  // besoin d'être dans la même transaction (voir plan Firebase §3 : c'est un
-  // écrasement inconditionnel, private/{code}/{uid} n'existe encore pour
-  // personne à ce stade de la vie de la room).
-  const result = await runTransaction(ref(db, `rooms/${code}/status`), (current) => {
+  // Démarrage en deux temps pour fermer la fenêtre où un joueur pouvait
+  // rejoindre après le calcul des assignations mais avant que `status` ne
+  // quitte 'lobby', et rester "zombie" (jamais assigné, coincé en 'playing'
+  // pour toujours) : voir la review de code, finding #1.
+  //
+  // Temps 1 — on revendique le droit exclusif de démarrer via une transaction
+  // bornée à la seule feuille `status`, qui la fait passer 'lobby' -> 'starting'.
+  // Dès que cette transaction est validée, la règle d'écriture de
+  // `players/$uid` (qui n'autorise un nouveau membre que si `status ===
+  // 'lobby'`, voir database.rules.json) bloque elle-même toute nouvelle
+  // arrivée — aucune logique applicative à dupliquer ici, la liste des
+  // joueurs est gelée par construction dès ce commit.
+  const claimResult = await runTransaction(ref(db, `rooms/${code}/status`), (current) => {
     if (current !== 'lobby') return undefined
-    return 'playing'
+    return 'starting'
   })
-  if (!result.committed) {
+  if (!claimResult.committed) {
     throw failure('ROOM_NOT_IN_LOBBY', "La partie n'est plus en lobby.")
   }
 
-  const updates = { [`rooms/${code}/startedAt`]: Date.now() }
+  // Temps 2 — on relit `players` maintenant que plus personne ne peut y
+  // ajouter d'entrée (garanti par la règle ci-dessus) : c'est cette lecture,
+  // et non celle du tout début de fonction, qui sert de base aux assignations.
+  const frozenRoom = await getRoom(code)
+  const assignments = buildInitialAssignments(frozenRoom.players, missionPool)
+
+  // Écriture multi-chemin atomique unique : `startedAt`, `status: 'playing'`
+  // et le `private/{code}/{uid}` de chaque joueur partent ensemble. Un
+  // client ne peut donc jamais observer `status === 'playing'` sans que les
+  // assignations privées existent déjà — ce qui évite aussi, en prime, tout
+  // affichage transitoire de mission "undefined" au lancement de la partie.
+  const updates = {
+    [`rooms/${code}/startedAt`]: Date.now(),
+    [`rooms/${code}/status`]: 'playing',
+  }
   for (const [playerUid, assignment] of Object.entries(assignments)) {
     updates[`private/${code}/${playerUid}/targetUid`] = assignment.targetUid
     updates[`private/${code}/${playerUid}/missionId`] = assignment.missionId
@@ -258,17 +328,37 @@ export async function declareKill({ code, killerUid }) {
   const victimUid = killerPrivate?.targetUid
   if (!victimUid) throw failure('PLAYER_NOT_FOUND', 'Cible introuvable pour ce joueur.')
 
-  // Seule course possible : deux déclarations sur la même cible. Bornée à
-  // cette feuille claims/{victimUid} uniquement.
-  const result = await runTransaction(ref(db, `rooms/${code}/claims/${victimUid}`), (current) => {
-    if (current !== null) return undefined
-    return {
-      killerUid,
-      missionId: killerPrivate.missionId,
-      status: 'pending',
-      declaredAt: Date.now(),
+  // Deux courses possibles ici, avec deux issues différentes :
+  // - deux déclarations sur la même cible : abandon local de l'update
+  //   function ci-dessus (`current !== null`), `result.committed === false`,
+  //   déjà géré plus bas par CLAIM_ALREADY_PENDING.
+  // - la cible du killer change entre-temps (ex. le claim que CE killer avait
+  //   lui-même déclaré plus tôt vient d'être confirmé, lui donnant une
+  //   nouvelle cible) : la règle claims/$victimUid revérifie en direct, au
+  //   moment du commit, que private/{code}/{auth.uid}/targetUid === $victimUid
+  //   — si ça ne tient plus, elle refuse l'écriture, ce qui fait *rejeter*
+  //   runTransaction plutôt que résoudre committed:false. `victimUid` déclaré
+  //   ici n'est alors plus réellement la cible du killer, exactement le cas
+  //   que `PLAYER_NOT_FOUND` modélise déjà juste au-dessus (cible introuvable
+  //   pour ce joueur) — on y remappe plutôt que de laisser fuiter l'erreur
+  //   Firebase brute.
+  let result
+  try {
+    result = await runTransaction(ref(db, `rooms/${code}/claims/${victimUid}`), (current) => {
+      if (current !== null) return undefined
+      return {
+        killerUid,
+        missionId: killerPrivate.missionId,
+        status: 'pending',
+        declaredAt: Date.now(),
+      }
+    })
+  } catch (err) {
+    if (err.code === 'PERMISSION_DENIED') {
+      throw failure('PLAYER_NOT_FOUND', 'Cible introuvable pour ce joueur.')
     }
-  })
+    throw err
+  }
   if (!result.committed) {
     throw failure('CLAIM_ALREADY_PENDING', 'Un kill est déjà en attente de confirmation sur cette cible.')
   }

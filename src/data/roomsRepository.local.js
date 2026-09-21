@@ -7,6 +7,7 @@ import { getPlayerUid } from '../identity/identity.js'
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' // sans 0/O/1/I
 export const MIN_PLAYERS_TO_START = 3
 export const MAX_MISSION_TEXT_LENGTH = 200
+export const MAX_PSEUDO_LENGTH = 40
 
 function roomKey(code) {
   return `killer:rooms:${code}`
@@ -28,6 +29,13 @@ function generateRoomCode() {
 
 function generateMissionId() {
   return `custom-${crypto.randomUUID()}`
+}
+
+function assertValidPseudo(pseudo) {
+  if (!pseudo) throw failure('PSEUDO_REQUIRED', 'Le pseudo ne peut pas être vide.')
+  if (pseudo.length > MAX_PSEUDO_LENGTH) {
+    throw failure('PSEUDO_TOO_LONG', `Le pseudo ne peut pas dépasser ${MAX_PSEUDO_LENGTH} caractères.`)
+  }
 }
 
 function readRoom(code) {
@@ -54,6 +62,7 @@ async function assertActingAsCurrentPlayer(claimedUid) {
 }
 
 export async function createRoom({ uid, pseudo }) {
+  assertValidPseudo(pseudo)
   let code = generateRoomCode()
   while (readRoom(code)) {
     code = generateRoomCode()
@@ -78,6 +87,7 @@ export async function createRoom({ uid, pseudo }) {
 }
 
 export async function joinRoom({ uid, pseudo, code }) {
+  assertValidPseudo(pseudo)
   const room = readRoom(code)
   if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
 

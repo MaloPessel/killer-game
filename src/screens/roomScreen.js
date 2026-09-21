@@ -34,19 +34,51 @@ export function renderRoomScreen(container, code) {
   // toujours traité comme une transition et prend le focus une fois.
   let previousState = null
 
-  container.innerHTML = `<section id="room-loading" role="status"><p>Chargement…</p></section>`
+  // Extrait en fonction (plutôt qu'un simple .then() au niveau du module)
+  // pour pouvoir la relancer depuis le bouton "Réessayer" de l'état d'erreur
+  // ci-dessous, sans dupliquer la logique de montage.
+  function mount() {
+    container.innerHTML = `<section id="room-loading" role="status"><p>Chargement…</p></section>`
 
-  getPlayerUid().then((uid) => {
-    if (cancelled) return
-    unsubscribe = subscribeToRoom(code, (room) => {
-      previousState = renderForState(container, room, uid, code, previousState)
-    })
-  })
+    getPlayerUid()
+      .then((uid) => {
+        if (cancelled) return
+        unsubscribe = subscribeToRoom(code, (room) => {
+          previousState = renderForState(container, room, uid, code, previousState)
+        })
+      })
+      .catch((err) => {
+        // Sans ce .catch, un signInAnonymously en échec (hors ligne, quota,
+        // Anonymous Auth désactivée) laissait l'écran bloqué indéfiniment
+        // sur "Chargement…", avec seulement un rejet de promesse silencieux
+        // en console — aucune indication à l'utilisateur, aucun moyen de
+        // s'en sortir sans recharger la page à l'aveugle.
+        if (cancelled) return
+        renderIdentityError(container, err, mount)
+      })
+  }
+
+  mount()
 
   return () => {
     cancelled = true
     if (unsubscribe) unsubscribe()
   }
+}
+
+function renderIdentityError(container, err, onRetry) {
+  container.innerHTML = `
+    <section>
+      <p id="identity-error" role="alert" tabindex="-1">
+        Impossible de vérifier ton identité de joueur. Vérifie ta connexion et réessaie.
+      </p>
+      <button id="identity-retry-btn">Réessayer</button>
+      <a href="#/" class="cta-link">Retour à l'accueil</a>
+    </section>
+  `
+  console.error('getPlayerUid() a échoué :', err)
+  focusScreen(container, '#identity-error')
+  container.querySelector('#identity-retry-btn').addEventListener('click', onRetry)
 }
 
 /**

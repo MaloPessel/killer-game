@@ -20,7 +20,7 @@
 
         "status": {
           ".write": "auth != null",
-          ".validate": "newData.isString() && ( (newData.val() === 'lobby' && !data.exists()) || (newData.val() === 'playing' && data.val() === 'lobby' && root.child('rooms/'+$code+'/hostUid').val() === auth.uid) || (newData.val() === 'finished' && data.val() === 'playing' && root.child('rooms/'+$code+'/players/'+auth.uid).exists()) )"
+          ".validate": "newData.isString() && ( (newData.val() === 'lobby' && !data.exists()) || (newData.val() === 'starting' && data.val() === 'lobby' && root.child('rooms/'+$code+'/hostUid').val() === auth.uid) || (newData.val() === 'playing' && data.val() === 'starting' && root.child('rooms/'+$code+'/hostUid').val() === auth.uid) || (newData.val() === 'finished' && data.val() === 'playing' && root.child('rooms/'+$code+'/players/'+auth.uid).exists()) )"
         },
 
         "winnerUid": {
@@ -30,7 +30,7 @@
 
         "startedAt": {
           ".write": "auth != null",
-          ".validate": "newData.val() === null || ( newData.isNumber() && data.val() === null && root.child('rooms/'+$code+'/status').val() === 'playing' )"
+          ".validate": "newData.val() === null || ( newData.isNumber() && data.val() === null )"
         },
 
         "players": {
