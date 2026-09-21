@@ -56,7 +56,7 @@ export function renderRoomScreen(container, code) {
 function renderForState(container, room, uid, code, previousState) {
   const state = deriveViewState(room, uid)
   const stateChanged = state !== previousState
-  const focusedId = stateChanged ? null : captureFocusedId(container)
+  const focused = stateChanged ? null : captureFocusedId(container)
 
   switch (state) {
     case 'not-found':
@@ -85,7 +85,7 @@ function renderForState(container, room, uid, code, previousState) {
   if (stateChanged) {
     focusScreen(container, FOCUS_TARGET_BY_STATE[state])
   } else {
-    restoreFocus(container, focusedId)
+    restoreFocus(container, focused)
   }
 
   return state

@@ -1,9 +1,10 @@
-import { startGame, MIN_PLAYERS_TO_START } from '../data/index.js'
+import { startGame, addCustomMission, MIN_PLAYERS_TO_START, MAX_MISSION_TEXT_LENGTH } from '../data/index.js'
 
 export function renderLobbyView(container, { room, uid }) {
   const isHost = uid === room.hostUid
   const playerEntries = Object.entries(room.players)
   const canStart = isHost && playerEntries.length >= MIN_PLAYERS_TO_START
+  const customMissionCount = Object.keys(room.customMissions ?? {}).length
 
   container.innerHTML = `
     <section id="lobby">
@@ -24,11 +25,38 @@ export function renderLobbyView(container, { room, uid }) {
           .join('')}
       </ul>
 
+      <form id="add-mission-form">
+        <label>
+          Ajouter une mission personnalisée
+          <input id="mission-text" name="text" required autocomplete="off" maxlength="${MAX_MISSION_TEXT_LENGTH}" />
+        </label>
+        <button type="submit">Ajouter</button>
+      </form>
+      <p>${missionCountLabel(customMissionCount)}</p>
+      <p id="add-mission-error" role="alert"></p>
+
       ${
         isHost
           ? `
-            <button id="start-btn" ${canStart ? '' : 'disabled'}>Démarrer la partie</button>
-            ${canStart ? '' : `<p>Il faut au moins ${MIN_PLAYERS_TO_START} joueurs pour démarrer.</p>`}
+            <form id="start-form">
+              <fieldset>
+                <legend>Missions pour cette partie</legend>
+                <label>
+                  <input type="radio" name="missionMode" value="fixed" checked />
+                  Liste fixe uniquement
+                </label>
+                <label>
+                  <input type="radio" name="missionMode" value="custom" ${customMissionCount === 0 ? 'disabled' : ''} />
+                  Missions personnalisées uniquement
+                </label>
+                <label>
+                  <input type="radio" name="missionMode" value="both" />
+                  Les deux combinées
+                </label>
+              </fieldset>
+              <button id="start-btn" type="submit" ${canStart ? '' : 'disabled'}>Démarrer la partie</button>
+              ${canStart ? '' : `<p>Il faut au moins ${MIN_PLAYERS_TO_START} joueurs pour démarrer.</p>`}
+            </form>
           `
           : '<p>En attente que l’hôte démarre la partie…</p>'
       }
@@ -37,16 +65,43 @@ export function renderLobbyView(container, { room, uid }) {
     </section>
   `
 
+  container.querySelector('#add-mission-form').addEventListener('submit', async (event) => {
+    event.preventDefault()
+    const errorEl = container.querySelector('#add-mission-error')
+    errorEl.textContent = ''
+    const text = container.querySelector('#mission-text').value.trim()
+    if (!text) return
+
+    try {
+      await addCustomMission({ uid, code: room.code, text })
+      // Le succès a déclenché un re-rendu du lobby (write -> subscribe) : on
+      // requête l'input courant plutôt que de réutiliser une référence
+      // potentiellement détachée par ce re-rendu.
+      const currentInput = container.querySelector('#mission-text')
+      if (currentInput) currentInput.value = ''
+    } catch (err) {
+      errorEl.textContent = err.message
+    }
+  })
+
   if (isHost) {
-    container.querySelector('#start-btn').addEventListener('click', async () => {
+    container.querySelector('#start-form').addEventListener('submit', async (event) => {
+      event.preventDefault()
+      const missionMode = event.target.missionMode.value
       const errorEl = container.querySelector('#lobby-error')
       try {
-        await startGame({ uid, code: room.code })
+        await startGame({ uid, code: room.code, missionMode })
       } catch (err) {
         errorEl.textContent = err.message
       }
     })
   }
+}
+
+function missionCountLabel(count) {
+  if (count === 0) return 'Aucune mission personnalisée ajoutée pour l’instant.'
+  if (count === 1) return '1 mission personnalisée ajoutée.'
+  return `${count} missions personnalisées ajoutées.`
 }
 
 function escapeHtml(str) {

@@ -20,21 +20,30 @@ export function focusScreen(container, preferredSelector) {
  * existe toujours au même id dans le nouveau DOM. Utilisé quand l'état de
  * vue n'a pas changé (ex. un autre joueur rejoint le lobby) : la mise à
  * jour ne doit pas voler le focus, juste ne pas le perdre s'il était déjà
- * sur un élément du conteneur.
+ * sur un élément du conteneur. Réassigne aussi la valeur capturée par
+ * `captureFocusedId` si l'élément restauré en a une (ex. un champ de saisie
+ * en cours de frappe), puisqu'un remplacement complet du DOM via innerHTML
+ * repart sinon d'un champ vide.
  */
-export function restoreFocus(container, elementId) {
-  if (!elementId) return
-  container.querySelector(`#${CSS.escape(elementId)}`)?.focus()
+export function restoreFocus(container, focused) {
+  if (!focused?.id) return
+  const target = container.querySelector(`#${CSS.escape(focused.id)}`)
+  if (!target) return
+  if (focused.value !== undefined && 'value' in target) {
+    target.value = focused.value
+  }
+  target.focus()
 }
 
 /**
- * Capture l'id de l'élément actuellement focus s'il est dans le
- * conteneur, à appeler juste avant de remplacer le DOM.
+ * Capture l'id (et, s'il en a une, la valeur) de l'élément actuellement
+ * focus s'il est dans le conteneur, à appeler juste avant de remplacer le
+ * DOM.
  */
 export function captureFocusedId(container) {
   const focused = document.activeElement
   if (focused && focused.id && container.contains(focused)) {
-    return focused.id
+    return { id: focused.id, value: 'value' in focused ? focused.value : undefined }
   }
   return null
 }
