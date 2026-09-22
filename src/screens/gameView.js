@@ -7,6 +7,48 @@ function missionText(missionId, customMissions = {}) {
   return MISSIONS.find((mission) => mission.id === missionId)?.text ?? customMissions[missionId]?.text ?? missionId
 }
 
+// Au-delà de ce délai, on traite confirmKill comme bloqué plutôt que
+// d'attendre indéfiniment : confirmDialog.js bloque volontairement
+// Annuler/Echap/clic-fond tant qu'une confirmation est en vol, ce qui
+// piège tout l'écran (showModal()) si la promesse ne se règle jamais — un
+// vrai risque, pas théorique, pour un jeu qu'on joue en mouvement avec du
+// wifi/4G peu fiable, sur lequel le SDK Firebase met en file les écritures
+// hors-ligne sans jamais rejeter la promesse. 12s laisse une large marge
+// au-dessus d'un aller-retour normal même dégradé (quelques secondes tout
+// au plus), sans laisser le joueur bloqué indéfiniment sur une boîte inerte.
+const CONFIRM_KILL_TIMEOUT_MS = 12000
+
+/**
+ * Fait explicitement échouer une confirmation de kill qui traîne trop
+ * longtemps plutôt que de laisser confirmKill() en attente indéfiniment.
+ * Si confirmKill() finit quand même par se résoudre après ce délai, la
+ * résolution tardive ne fait plus rien : la promesse retournée ici a déjà
+ * été réglée par le timeout (résoudre/rejeter une promesse déjà réglée est
+ * un no-op), et rien d'autre n'écoute cette promesse à ce stade — le joueur
+ * a alors déjà vu l'erreur et éventuellement quitté la boîte ou la room. La
+ * vraie écriture Firebase, elle, finit par arriver normalement via
+ * l'abonnement subscribeToRoom habituel dès qu'elle aboutit, exactement
+ * comme n'importe quelle autre mise à jour venue d'ailleurs.
+ */
+function confirmKillWithTimeout(payload) {
+  return new Promise((resolve, reject) => {
+    const timeoutId = setTimeout(() => {
+      reject(new Error('Ça prend du temps… Vérifie ta connexion et réessaie.'))
+    }, CONFIRM_KILL_TIMEOUT_MS)
+
+    confirmKill(payload).then(
+      (value) => {
+        clearTimeout(timeoutId)
+        resolve(value)
+      },
+      (err) => {
+        clearTimeout(timeoutId)
+        reject(err)
+      }
+    )
+  })
+}
+
 export function renderGameView(container, { room, uid }) {
   // targetUid/missionId vivent sous room.private[uid] (lecture verrouillée
   // au propriétaire côté rules) plutôt que dans room.players[uid], qui reste
@@ -84,7 +126,7 @@ export function renderGameView(container, { room, uid }) {
         message: `${killerPseudo} prétend t'avoir éliminé. Cette action est définitive : ta cible et ta mission passeront à ${killerPseudo}.`,
         confirmLabel: 'Confirmer mon élimination',
         cancelLabel: 'Annuler',
-        onConfirm: () => confirmKill({ code: room.code, victimUid: uid }),
+        onConfirm: () => confirmKillWithTimeout({ code: room.code, victimUid: uid }),
       })
       // roomScreen.js re-rend gameView pour CHAQUE mise à jour de room, pas
       // seulement sur un changement d'état (voir renderForState) : une mise à
