@@ -19,9 +19,20 @@ function ensureDialog() {
   document.body.appendChild(dialogEl)
 
   // Un clic sur le <dialog> lui-même (pas sur sa carte interne) touche le
-  // fond assombri : équivaut à Annuler.
+  // fond assombri : équivaut à Annuler. Bloqué, comme Annuler et Echap
+  // ci-dessous, tant que la confirmation est en cours (onConfirm en vol) —
+  // sinon la fermeture est immédiate et rapporte une annulation alors que
+  // l'action, elle, continue et finit par aboutir.
   dialogEl.addEventListener('click', (event) => {
-    if (event.target === dialogEl) dialogEl.close()
+    if (event.target !== dialogEl) return
+    if (dialogEl.querySelector('.confirm-dialog-confirm').disabled) return
+    dialogEl.close()
+  })
+
+  // Echap déclenche 'cancel' avant 'close' et ferme par défaut — même garde
+  // que le clic sur le fond pendant qu'une confirmation est en vol.
+  dialogEl.addEventListener('cancel', (event) => {
+    if (dialogEl.querySelector('.confirm-dialog-confirm').disabled) event.preventDefault()
   })
 
   return dialogEl
@@ -45,6 +56,11 @@ function ensureDialog() {
 export function openConfirmDialog({ title, message, confirmLabel, cancelLabel, onConfirm }) {
   const dialog = ensureDialog()
   if (dialog.open) dialog.close()
+  // close() ci-dessus ne réinitialise returnValue que s'il reçoit un
+  // argument : sans ce reset explicite, rouvrir ce singleton après un appel
+  // précédent confirmé referme ici sur un Annuler/Echap en résolvant `true`
+  // (returnValue encore à 'confirmed' de la fois précédente).
+  dialog.returnValue = ''
 
   const titleEl = dialog.querySelector('#confirm-dialog-title')
   const messageEl = dialog.querySelector('#confirm-dialog-message')
@@ -58,6 +74,7 @@ export function openConfirmDialog({ title, message, confirmLabel, cancelLabel, o
   confirmBtn.textContent = confirmLabel
   cancelBtn.textContent = cancelLabel
   confirmBtn.disabled = false
+  cancelBtn.disabled = false
 
   return new Promise((resolve) => {
     function cleanup() {
@@ -68,6 +85,7 @@ export function openConfirmDialog({ title, message, confirmLabel, cancelLabel, o
 
     async function handleConfirm() {
       confirmBtn.disabled = true
+      cancelBtn.disabled = true
       errorEl.textContent = ''
       try {
         await onConfirm()
@@ -75,6 +93,7 @@ export function openConfirmDialog({ title, message, confirmLabel, cancelLabel, o
       } catch (err) {
         errorEl.textContent = err.message
         confirmBtn.disabled = false
+        cancelBtn.disabled = false
       }
     }
 
