@@ -391,31 +391,49 @@ ul#player-list {
   color: var(--accent);
 }
 
-/* Le corner-fold rappelle que c'est une étiquette collée sur ta part du
-   colis, pas un panneau plat — même dispositif que le masthead. */
+/* Bord arraché, comme form/.stub-card/.result-card/.confirm-dialog-card :
+   la cible et la mission sont, elles aussi, un bout de colis qu'on vient
+   d'ouvrir, pas juste du chrome utilitaire — choix de design révisé après
+   usage réel (voir DESIGN.md). Pas de corner-fold ici : les deux effets ne
+   se cumulent pas sur cette carte. Padding bas généreux pour que le zigzag
+   du clip-path ne morde jamais le texte, y compris une mission longue. */
 #target-card {
-  position: relative;
-  isolation: isolate;
-  padding: 20px;
+  padding: 20px 20px 32px;
   background: var(--tag-bg);
   border: 2px solid var(--border);
-  border-radius: 8px 0 8px 8px;
-}
-
-#target-card::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: 28px;
-  height: 28px;
-  background: linear-gradient(
-    135deg,
-    var(--bg) 50%,
-    color-mix(in srgb, var(--border) 45%, var(--bg)) 51%
+  border-radius: 3px 3px 0 0;
+  box-shadow: var(--shadow);
+  clip-path: polygon(
+    0% 0%,
+    100% 0%,
+    100% 98.15%,
+    96.15% 98.1%,
+    92.31% 95.05%,
+    88.46% 97.49%,
+    84.62% 96.83%,
+    80.77% 95.13%,
+    76.92% 98.55%,
+    73.08% 94.65%,
+    69.23% 92.01%,
+    65.38% 93.69%,
+    61.54% 93.89%,
+    57.69% 96.78%,
+    53.85% 95.77%,
+    50% 94.03%,
+    46.15% 93.78%,
+    42.31% 94.76%,
+    38.46% 98.2%,
+    34.62% 94.73%,
+    30.77% 89.6%,
+    26.92% 97.79%,
+    23.08% 95.04%,
+    19.23% 93.37%,
+    15.38% 99.01%,
+    11.54% 98.64%,
+    7.69% 94.87%,
+    3.85% 97.77%,
+    0% 92.28%
   );
-  clip-path: polygon(100% 0%, 0% 0%, 100% 100%);
-  box-shadow: var(--corner-fold-shadow);
 }
 
 /* Le pseudo de la cible est une valeur porteuse d'identité (Paper-Not-
