@@ -96,6 +96,28 @@
           }
         },
 
+        "kills": {
+          "$victimUid": {
+            ".write": "!data.exists() && auth.uid === $victimUid && root.child('rooms/'+$code+'/players/'+$victimUid+'/alive').val() === false",
+            ".validate": "newData.hasChildren(['killerUid','victimUid','missionId','confirmedAt']) && newData.child('victimUid').val() === $victimUid && root.child('rooms/'+$code+'/players/'+newData.child('killerUid').val()).exists()",
+
+            "killerUid": {
+              ".validate": "newData.isString()"
+            },
+            "victimUid": {
+              ".validate": "newData.val() === $victimUid"
+            },
+            "missionId": {
+              ".validate": "newData.val() === null || newData.isString()"
+            },
+            "confirmedAt": {
+              ".validate": "newData.isNumber()"
+            },
+
+            "$other": { ".validate": false }
+          }
+        },
+
         "$other": { ".validate": false }
       }
     },
