@@ -86,16 +86,20 @@ export function renderGameView(container, { room, uid }) {
         cancelLabel: 'Annuler',
         onConfirm: () => confirmKill({ code: room.code, victimUid: uid }),
       })
-      if (!confirmed) return
-      // La confirmation fait passer cet écran en 'dead' : le re-rendu peut
-      // survenir pendant que la boîte est encore ouverte (montée hors de ce
-      // conteneur), ce qui met en échec silencieusement à la fois la remise
-      // au h1 par roomScreen.js (bloquée par le <dialog> modal) et la
-      // restauration native du focus du <dialog> (cible #confirm-kill-btn,
-      // déjà retiré du DOM). On corrige ici une fois la boîte refermée.
+      // roomScreen.js re-rend gameView pour CHAQUE mise à jour de room, pas
+      // seulement sur un changement d'état (voir renderForState) : une mise à
+      // jour sans rapport (un autre joueur agit ailleurs dans la chaîne)
+      // pendant que la boîte est ouverte détache déjà #confirm-kill-btn du
+      // DOM. À la fermeture — annulée ou confirmée — la restauration native
+      // du <dialog> cible ce bouton devenu obsolète et échoue silencieusement ;
+      // en cas de confirmation, l'écran passe en plus en 'dead', ce qui met
+      // aussi en échec la remise au h1 par roomScreen.js (bloquée tant que le
+      // <dialog> modal a le focus). On corrige les deux cas ici, quelle que
+      // soit l'issue de la boîte.
       if (!container.contains(document.activeElement)) {
         focusScreen(container)
       }
+      if (!confirmed) return
     })
   }
 }

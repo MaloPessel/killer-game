@@ -4,6 +4,7 @@ import { renderHomeScreen } from './screens/homeScreen.js'
 import { renderRoomScreen } from './screens/roomScreen.js'
 import { focusScreen } from './screens/screenFocus.js'
 import { getPlayerUid } from './identity/identity.js'
+import { closeConfirmDialog } from './components/confirmDialog.js'
 import * as roomsData from './data/index.js'
 
 // Expose la couche de données en mode dev pour du debug/test manuel depuis
@@ -16,6 +17,13 @@ const app = document.querySelector('#app')
 let cleanupCurrentScreen = null
 
 onRouteChange((route) => {
+  // La boîte de confirmation vit sur document.body, hors de #app : un
+  // changement de route (y compris via le bouton précédent du navigateur,
+  // qu'une <dialog> modale ne bloque pas) ne la démonte pas toute seule —
+  // sans cet appel elle resterait ouverte par-dessus le nouvel écran, avec
+  // sa closure onConfirm toujours liée à l'ancienne room/uid.
+  closeConfirmDialog()
+
   if (cleanupCurrentScreen) {
     cleanupCurrentScreen()
     cleanupCurrentScreen = null

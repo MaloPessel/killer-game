@@ -1,11 +1,11 @@
-let dialogEl = null
+let refs = null
 
 function ensureDialog() {
-  if (dialogEl) return dialogEl
+  if (refs) return refs
 
-  dialogEl = document.createElement('dialog')
-  dialogEl.className = 'confirm-dialog'
-  dialogEl.innerHTML = `
+  const dialog = document.createElement('dialog')
+  dialog.className = 'confirm-dialog'
+  dialog.innerHTML = `
     <div class="confirm-dialog-card">
       <h2 id="confirm-dialog-title"></h2>
       <p id="confirm-dialog-message"></p>
@@ -16,26 +16,49 @@ function ensureDialog() {
       </div>
     </div>
   `
-  document.body.appendChild(dialogEl)
+  document.body.appendChild(dialog)
+
+  refs = {
+    dialog,
+    titleEl: dialog.querySelector('#confirm-dialog-title'),
+    messageEl: dialog.querySelector('#confirm-dialog-message'),
+    errorEl: dialog.querySelector('#confirm-dialog-error'),
+    confirmBtn: dialog.querySelector('.confirm-dialog-confirm'),
+    cancelBtn: dialog.querySelector('.confirm-dialog-cancel'),
+  }
 
   // Un clic sur le <dialog> lui-même (pas sur sa carte interne) touche le
   // fond assombri : équivaut à Annuler. Bloqué, comme Annuler et Echap
   // ci-dessous, tant que la confirmation est en cours (onConfirm en vol) —
   // sinon la fermeture est immédiate et rapporte une annulation alors que
   // l'action, elle, continue et finit par aboutir.
-  dialogEl.addEventListener('click', (event) => {
-    if (event.target !== dialogEl) return
-    if (dialogEl.querySelector('.confirm-dialog-confirm').disabled) return
-    dialogEl.close()
+  dialog.addEventListener('click', (event) => {
+    if (event.target !== dialog) return
+    if (refs.confirmBtn.disabled) return
+    dialog.close()
   })
 
   // Echap déclenche 'cancel' avant 'close' et ferme par défaut — même garde
   // que le clic sur le fond pendant qu'une confirmation est en vol.
-  dialogEl.addEventListener('cancel', (event) => {
-    if (dialogEl.querySelector('.confirm-dialog-confirm').disabled) event.preventDefault()
+  dialog.addEventListener('cancel', (event) => {
+    if (refs.confirmBtn.disabled) event.preventDefault()
   })
 
-  return dialogEl
+  return refs
+}
+
+/**
+ * Ferme la boîte sans attendre, si elle est ouverte — y compris pendant
+ * qu'un onConfirm est en vol (contrairement à Annuler/Echap/clic sur le
+ * fond, volontairement bloqués tant qu'une confirmation est en cours). À
+ * appeler quand l'écran qui l'a ouverte disparaît pour une autre raison que
+ * la boîte elle-même (changement de route) : montée sur document.body, la
+ * boîte ne fait sinon partie d'aucun sous-arbre qu'un changement d'écran
+ * démonte, et resterait ouverte au-dessus du nouvel écran avec une closure
+ * onConfirm toujours liée à l'ancienne room/uid.
+ */
+export function closeConfirmDialog() {
+  if (refs?.dialog.open) refs.dialog.close()
 }
 
 /**
@@ -47,26 +70,16 @@ function ensureDialog() {
  *
  * Résout `true` seulement si `onConfirm()` a réussi et fermé la boîte ;
  * résout `false` pour toute annulation (bouton Annuler, Echap, clic sur le
- * fond). Ne rejette jamais : une erreur d'`onConfirm()` s'affiche dans la
- * boîte elle-même et la laisse ouverte pour réessayer.
+ * fond, ou fermeture forcée par closeConfirmDialog()). Ne rejette jamais :
+ * une erreur d'`onConfirm()` s'affiche dans la boîte elle-même et la laisse
+ * ouverte pour réessayer.
  *
  * Un champ `tone`/`variant` pourra être ajouté plus tard (ex. pour une
  * annulation de kill ou un refus de mort à venir) sans changer cette forme.
  */
 export function openConfirmDialog({ title, message, confirmLabel, cancelLabel, onConfirm }) {
-  const dialog = ensureDialog()
+  const { dialog, titleEl, messageEl, errorEl, confirmBtn, cancelBtn } = ensureDialog()
   if (dialog.open) dialog.close()
-  // close() ci-dessus ne réinitialise returnValue que s'il reçoit un
-  // argument : sans ce reset explicite, rouvrir ce singleton après un appel
-  // précédent confirmé referme ici sur un Annuler/Echap en résolvant `true`
-  // (returnValue encore à 'confirmed' de la fois précédente).
-  dialog.returnValue = ''
-
-  const titleEl = dialog.querySelector('#confirm-dialog-title')
-  const messageEl = dialog.querySelector('#confirm-dialog-message')
-  const errorEl = dialog.querySelector('#confirm-dialog-error')
-  const confirmBtn = dialog.querySelector('.confirm-dialog-confirm')
-  const cancelBtn = dialog.querySelector('.confirm-dialog-cancel')
 
   titleEl.textContent = title
   messageEl.textContent = message
@@ -77,6 +90,13 @@ export function openConfirmDialog({ title, message, confirmLabel, cancelLabel, o
   cancelBtn.disabled = false
 
   return new Promise((resolve) => {
+    // Variable de clôture plutôt que dialog.returnValue : ce dernier est un
+    // champ DOM qui survit à cet appel sur le singleton réutilisé, et
+    // n'est remis à zéro par close() que si on lui passe un argument — une
+    // boîte rouverte après un précédent appel confirmé aurait autrement
+    // résolu son premier Annuler/Echap à `true`.
+    let confirmed = false
+
     function cleanup() {
       confirmBtn.removeEventListener('click', handleConfirm)
       cancelBtn.removeEventListener('click', handleCancel)
@@ -89,7 +109,8 @@ export function openConfirmDialog({ title, message, confirmLabel, cancelLabel, o
       errorEl.textContent = ''
       try {
         await onConfirm()
-        dialog.close('confirmed')
+        confirmed = true
+        dialog.close()
       } catch (err) {
         errorEl.textContent = err.message
         confirmBtn.disabled = false
@@ -103,7 +124,7 @@ export function openConfirmDialog({ title, message, confirmLabel, cancelLabel, o
 
     function handleClose() {
       cleanup()
-      resolve(dialog.returnValue === 'confirmed')
+      resolve(confirmed)
     }
 
     confirmBtn.addEventListener('click', handleConfirm)
