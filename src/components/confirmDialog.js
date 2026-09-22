@@ -1,4 +1,5 @@
 let refs = null
+let sessionId = 0
 
 function ensureDialog() {
   if (refs) return refs
@@ -81,6 +82,15 @@ export function openConfirmDialog({ title, message, confirmLabel, cancelLabel, o
   const { dialog, titleEl, messageEl, errorEl, confirmBtn, cancelBtn } = ensureDialog()
   if (dialog.open) dialog.close()
 
+  // Identifie cet appel face aux autres appels sur ce même singleton. Un
+  // onConfirm() en vol quand closeConfirmDialog() force la fermeture (ou
+  // qu'un timeout côté appelant règle sa propre promesse sans annuler la
+  // vraie requête sous-jacente) continue de tourner après coup — si une
+  // nouvelle boîte s'est rouverte entre-temps, sa résolution tardive ne doit
+  // pas toucher au dialogue de CETTE nouvelle session (le fermer, réécrire
+  // son message d'erreur, rebasculer ses boutons).
+  const mySession = ++sessionId
+
   titleEl.textContent = title
   messageEl.textContent = message
   errorEl.textContent = ''
@@ -109,9 +119,11 @@ export function openConfirmDialog({ title, message, confirmLabel, cancelLabel, o
       errorEl.textContent = ''
       try {
         await onConfirm()
+        if (mySession !== sessionId) return // une session plus récente a pris le relais entre-temps
         confirmed = true
         dialog.close()
       } catch (err) {
+        if (mySession !== sessionId) return
         errorEl.textContent = err.message
         confirmBtn.disabled = false
         cancelBtn.disabled = false

@@ -21,19 +21,31 @@ const CONFIRM_KILL_TIMEOUT_MS = 12000
 /**
  * Fait explicitement échouer une confirmation de kill qui traîne trop
  * longtemps plutôt que de laisser confirmKill() en attente indéfiniment.
- * Si confirmKill() finit quand même par se résoudre après ce délai, la
- * résolution tardive ne fait plus rien : la promesse retournée ici a déjà
- * été réglée par le timeout (résoudre/rejeter une promesse déjà réglée est
- * un no-op), et rien d'autre n'écoute cette promesse à ce stade — le joueur
- * a alors déjà vu l'erreur et éventuellement quitté la boîte ou la room. La
- * vraie écriture Firebase, elle, finit par arriver normalement via
- * l'abonnement subscribeToRoom habituel dès qu'elle aboutit, exactement
- * comme n'importe quelle autre mise à jour venue d'ailleurs.
+ *
+ * Limite assumée, pas résolue ici : le SDK Realtime Database n'expose aucun
+ * moyen d'annuler une écriture déjà lancée (runTransaction()/update() côté
+ * confirmKill n'ont pas d'équivalent AbortController) — si la vraie requête
+ * finit par aboutir après ce timeout, elle aboutit pour de vrai, et la
+ * victime finira par apparaître comme éliminée via l'abonnement
+ * subscribeToRoom habituel, que le joueur ait entre-temps cliqué Annuler,
+ * réessayé, ou quitté la room. Cliquer Annuler après ce message ferme donc
+ * la boîte sans garantir que la tentative précédente n'aboutira pas quand
+ * même — d'où le message qui le dit explicitement plutôt que de laisser
+ * croire que "Annuler" reprend totalement la main. Résoudre ça pour de vrai
+ * demanderait une action compensatoire côté serveur (Cloud Function), hors
+ * scope ici. Ce que cette fonction garantit, en revanche, côté boîte de
+ * dialogue elle-même : une résolution tardive de cet appel ne rouvre ni ne
+ * corrompt une boîte que le joueur aurait rouverte entre-temps pour une
+ * autre confirmation — voir le jeton de session dans confirmDialog.js.
  */
 function confirmKillWithTimeout(payload) {
   return new Promise((resolve, reject) => {
     const timeoutId = setTimeout(() => {
-      reject(new Error('Ça prend du temps… Vérifie ta connexion et réessaie.'))
+      reject(
+        new Error(
+          'Ça prend du temps… Vérifie ta connexion. Si tu annules ou réessaies, cette tentative peut quand même aboutir plus tard.'
+        )
+      )
     }, CONFIRM_KILL_TIMEOUT_MS)
 
     confirmKill(payload).then(
