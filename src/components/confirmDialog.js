@@ -60,6 +60,11 @@ function ensureDialog() {
  */
 export function closeConfirmDialog() {
   if (refs?.dialog.open) refs.dialog.close()
+  // Invalide toute session en vol même si aucune nouvelle boîte ne se
+  // rouvre ensuite (sans quoi un handleConfirm() encore en attente au
+  // moment de cette fermeture forcée resterait « courant » et continuerait
+  // à écrire dans la boîte, désormais cachée, une fois sa promesse réglée).
+  sessionId++
 }
 
 /**
