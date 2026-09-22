@@ -1,5 +1,7 @@
 import { declareKill, confirmKill } from '../data/index.js'
 import { MISSIONS } from '../game/missions.js'
+import { openConfirmDialog } from '../components/confirmDialog.js'
+import { focusScreen } from './screenFocus.js'
 
 function missionText(missionId, customMissions = {}) {
   return MISSIONS.find((mission) => mission.id === missionId)?.text ?? customMissions[missionId]?.text ?? missionId
@@ -74,13 +76,25 @@ export function renderGameView(container, { room, uid }) {
   const confirmBtn = container.querySelector('#confirm-kill-btn')
   if (confirmBtn) {
     confirmBtn.addEventListener('click', async () => {
-      confirmBtn.disabled = true
-      const errorEl = container.querySelector('#game-error')
-      try {
-        await confirmKill({ code: room.code, victimUid: uid })
-      } catch (err) {
-        errorEl.textContent = err.message
-        confirmBtn.disabled = false
+      const killerPseudo = room.players[claimOnMe.killerUid]?.pseudo ?? '?'
+      // Interpolé via textContent dans la boîte, pas innerHTML : pas besoin
+      // d'escapeHtml ici, contrairement aux autres valeurs dynamiques du fichier.
+      const confirmed = await openConfirmDialog({
+        title: 'Confirmer ton élimination ?',
+        message: `${killerPseudo} prétend t'avoir éliminé. Cette action est définitive : ta cible et ta mission passeront à ${killerPseudo}.`,
+        confirmLabel: 'Confirmer mon élimination',
+        cancelLabel: 'Annuler',
+        onConfirm: () => confirmKill({ code: room.code, victimUid: uid }),
+      })
+      if (!confirmed) return
+      // La confirmation fait passer cet écran en 'dead' : le re-rendu peut
+      // survenir pendant que la boîte est encore ouverte (montée hors de ce
+      // conteneur), ce qui met en échec silencieusement à la fois la remise
+      // au h1 par roomScreen.js (bloquée par le <dialog> modal) et la
+      // restauration native du focus du <dialog> (cible #confirm-kill-btn,
+      // déjà retiré du DOM). On corrige ici une fois la boîte refermée.
+      if (!container.contains(document.activeElement)) {
+        focusScreen(container)
       }
     })
   }
