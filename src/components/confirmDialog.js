@@ -6,6 +6,8 @@ function ensureDialog() {
 
   const dialog = document.createElement('dialog')
   dialog.className = 'confirm-dialog'
+  dialog.setAttribute('aria-labelledby', 'confirm-dialog-title')
+  dialog.setAttribute('aria-describedby', 'confirm-dialog-message')
   dialog.innerHTML = `
     <div class="confirm-dialog-card">
       <h2 id="confirm-dialog-title"></h2>

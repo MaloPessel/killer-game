@@ -95,6 +95,8 @@ export function renderLobbyView(container, { room, uid }) {
     const text = container.querySelector('#mission-text').value.trim()
     if (!text) return
 
+    const submitBtn = event.target.querySelector('button[type="submit"]')
+    submitBtn.disabled = true
     try {
       await addCustomMission({ uid, code: room.code, text })
       // Le succès a déclenché un re-rendu du lobby (write -> subscribe) : on
@@ -104,6 +106,7 @@ export function renderLobbyView(container, { room, uid }) {
       if (currentInput) currentInput.value = ''
     } catch (err) {
       errorEl.textContent = err.message
+      submitBtn.disabled = false
     }
   })
 

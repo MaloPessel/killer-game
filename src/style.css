@@ -10,13 +10,16 @@
   --code-bg: #f2e4be;
   --accent: #7a4c00;
   --accent-bg: #f2e4be;
-  --accent-border: #a8710a;
+  --accent-border: #8f6008;
   --ribbon: #d9a22b;
   --ribbon-ink: #241a0b;
   --danger: #9e1e28;
   --shadow:
     rgba(74, 46, 10, 0.22) 0 10px 15px -3px, rgba(74, 46, 10, 0.12) 0 4px 6px -2px;
   --corner-fold-shadow: -3px 3px 5px rgba(74, 46, 10, 0.25);
+  --paper-grain-1: rgba(74, 46, 10, 0.05);
+  --paper-grain-2: rgba(74, 46, 10, 0.035);
+  --dialog-backdrop: rgba(36, 26, 11, 0.55);
 
   --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
   --display: 'Unbounded', var(--sans);
@@ -54,6 +57,9 @@
     --shadow:
       rgba(0, 0, 0, 0.45) 0 10px 15px -3px, rgba(0, 0, 0, 0.3) 0 4px 6px -2px;
     --corner-fold-shadow: -3px 3px 5px rgba(0, 0, 0, 0.35);
+    --paper-grain-1: rgba(0, 0, 0, 0.3);
+    --paper-grain-2: rgba(0, 0, 0, 0.2);
+    --dialog-backdrop: rgba(0, 0, 0, 0.65);
   }
 }
 
@@ -61,20 +67,10 @@ body {
   margin: 0;
   /* Grain de papier kraft : bruit subtil, jamais un aplat plat. */
   background-image:
-    radial-gradient(rgba(74, 46, 10, 0.05) 0.6px, transparent 0.6px),
-    radial-gradient(rgba(74, 46, 10, 0.035) 0.6px, transparent 0.6px);
+    radial-gradient(var(--paper-grain-1) 0.6px, transparent 0.6px),
+    radial-gradient(var(--paper-grain-2) 0.6px, transparent 0.6px);
   background-size: 3px 3px, 5px 5px;
   background-position: 0 0, 1.5px 2.5px;
-}
-
-@media (prefers-color-scheme: dark) {
-  body {
-    background-image:
-      radial-gradient(rgba(0, 0, 0, 0.3) 0.6px, transparent 0.6px),
-      radial-gradient(rgba(0, 0, 0, 0.2) 0.6px, transparent 0.6px);
-    background-size: 3px 3px, 5px 5px;
-    background-position: 0 0, 1.5px 2.5px;
-  }
 }
 
 h1,
@@ -220,6 +216,7 @@ label:has(> input[type='checkbox']) {
   flex-direction: row;
   align-items: center;
   gap: 8px;
+  padding: 6px 0;
 }
 
 fieldset {
@@ -768,13 +765,7 @@ dialog.confirm-dialog {
 }
 
 dialog.confirm-dialog::backdrop {
-  background: rgba(36, 26, 11, 0.55);
-}
-
-@media (prefers-color-scheme: dark) {
-  dialog.confirm-dialog::backdrop {
-    background: rgba(0, 0, 0, 0.65);
-  }
+  background: var(--dialog-backdrop);
 }
 
 .confirm-dialog-card {

@@ -49,12 +49,15 @@ export function renderHomeScreen(container) {
     const pseudo = event.target.pseudo.value.trim()
     if (!pseudo) return
 
+    const submitBtn = event.target.querySelector('button[type="submit"]')
+    submitBtn.disabled = true
     try {
       const uid = await getPlayerUid()
       const { code } = await createRoom({ uid, pseudo })
       navigate(`/room/${code}`)
     } catch (err) {
       errorEl.textContent = err.message
+      submitBtn.disabled = false
     }
   })
 
@@ -65,12 +68,15 @@ export function renderHomeScreen(container) {
     const code = event.target.code.value.trim().toUpperCase()
     if (!pseudo || !code) return
 
+    const submitBtn = event.target.querySelector('button[type="submit"]')
+    submitBtn.disabled = true
     try {
       const uid = await getPlayerUid()
       await joinRoom({ uid, pseudo, code })
       navigate(`/room/${code}`)
     } catch (err) {
       errorEl.textContent = err.message
+      submitBtn.disabled = false
     }
   })
 }
