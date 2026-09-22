@@ -1,6 +1,6 @@
 import { declareKill, confirmKill } from '../data/index.js'
 import { MISSIONS } from '../game/missions.js'
-import { openConfirmDialog } from '../components/confirmDialog.js'
+import { openConfirmDialog, closeConfirmDialog } from '../components/confirmDialog.js'
 import { focusScreen } from './screenFocus.js'
 
 function missionText(missionId, customMissions = {}) {
@@ -59,6 +59,16 @@ export function renderGameView(container, { room, uid }) {
   const privateLoading = !myPrivate || myPrivate.targetUid == null || myPrivate.missionId == null
   const target = room.players[myPrivate?.targetUid]
   const claimOnMe = room.claims[uid]
+  if (claimOnMe?.status !== 'pending') {
+    // La boîte de confirmation (montée hors de ce conteneur) peut être
+    // restée ouverte pour une réclamation qui vient de disparaître : si le
+    // joueur qui l'avait déclarée meurt avant d'être lui-même confirmé,
+    // applyKillConfirmation (claims.js) purge sa propre réclamation en
+    // attente — sans ça, la boîte continuerait à montrer une accusation déjà
+    // retirée, avec un bouton Confirmer toujours actif. No-op si rien n'est
+    // ouvert.
+    closeConfirmDialog()
+  }
   const killerPseudo = room.players[claimOnMe?.killerUid]?.pseudo ?? '?'
   const myPendingClaim = Object.values(room.claims).find(
     (claim) => claim.killerUid === uid && claim.status === 'pending'
@@ -124,7 +134,11 @@ export function renderGameView(container, { room, uid }) {
       // l'appel perdant échoue en NO_PENDING_CLAIM même quand l'élimination,
       // elle, a bien eu lieu : une fausse erreur affichée pour une action qui
       // a en fait réussi. Réessayer ici ne fait que reposer un nouveau
-      // timeout sur la même requête en cours, jamais une deuxième requête.
+      // timeout sur la même requête en cours, jamais une deuxième requête —
+      // SAUF si cette requête a fini par vraiment échouer (pas un timeout
+      // local, un vrai rejet de confirmKill) : dans ce cas on oublie la
+      // requête ratée pour qu'un nouvel essai en relance une vraie, plutôt
+      // que de rejouer indéfiniment la même erreur déjà réglée.
       let realCall = null
       // Interpolé via textContent dans la boîte, pas innerHTML : pas besoin
       // d'escapeHtml ici, contrairement aux autres valeurs dynamiques du fichier.
@@ -136,6 +150,9 @@ export function renderGameView(container, { room, uid }) {
         onConfirm: () => {
           if (!realCall) {
             realCall = confirmKill({ code: room.code, victimUid: uid })
+            realCall.catch(() => {
+              realCall = null
+            })
           }
           return withTimeout(realCall, CONFIRM_KILL_TIMEOUT_MS, CONFIRM_KILL_TIMEOUT_MESSAGE)
         },
