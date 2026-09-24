@@ -16,6 +16,18 @@ export function pickRandomMissionId(pool = MISSIONS) {
 }
 
 /**
+ * Résout le texte d'une mission à partir de son id : catalogue fixe d'abord,
+ * puis les missions personnalisées de la room, avec l'id brut en dernier
+ * recours. Un missionId peut avoir été hérité via la chaîne de kills
+ * (claims.js) par un joueur qui n'a pas lui-même soumis la mission, donc les
+ * deux pools doivent toujours être vérifiés, jamais seulement celui du
+ * joueur courant.
+ */
+export function resolveMissionText(missionId, customMissions = {}) {
+  return MISSIONS.find((mission) => mission.id === missionId)?.text ?? customMissions[missionId]?.text ?? missionId
+}
+
+/**
  * Résout le pool de missions à utiliser pour une partie selon le mode
  * choisi par l'hôte : la liste fixe, les missions personnalisées de la
  * room, ou les deux combinées.

@@ -122,10 +122,13 @@ export function renderLobbyView(container, { room, uid }) {
     startForm.addEventListener('submit', async (event) => {
       event.preventDefault()
       const errorEl = container.querySelector('#lobby-error')
+      const submitBtn = event.target.querySelector('button[type="submit"]')
+      submitBtn.disabled = true
       try {
         await startGame({ uid, code: room.code, missionMode: selectedMissionMode })
       } catch (err) {
         errorEl.textContent = err.message
+        submitBtn.disabled = false
       }
     })
   }

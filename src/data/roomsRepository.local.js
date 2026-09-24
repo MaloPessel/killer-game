@@ -80,6 +80,7 @@ export async function createRoom({ uid, pseudo }) {
     },
     claims: {},
     customMissions: {},
+    kills: {},
   }
 
   writeRoom(room)

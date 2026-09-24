@@ -23,7 +23,9 @@ export function focusScreen(container, preferredSelector) {
  * sur un élément du conteneur. Réassigne aussi la valeur capturée par
  * `captureFocusedId` si l'élément restauré en a une (ex. un champ de saisie
  * en cours de frappe), puisqu'un remplacement complet du DOM via innerHTML
- * repart sinon d'un champ vide.
+ * repart sinon d'un champ vide — et la position du curseur avec elle,
+ * sans quoi réassigner `.value` seule ramène systématiquement le curseur
+ * en fin de texte, y compris en pleine frappe au milieu d'un mot.
  */
 export function restoreFocus(container, focused) {
   if (!focused?.id) return
@@ -31,19 +33,27 @@ export function restoreFocus(container, focused) {
   if (!target) return
   if (focused.value !== undefined && 'value' in target) {
     target.value = focused.value
+    if (focused.selectionStart !== undefined && 'setSelectionRange' in target) {
+      target.setSelectionRange(focused.selectionStart, focused.selectionEnd)
+    }
   }
   target.focus()
 }
 
 /**
- * Capture l'id (et, s'il en a une, la valeur) de l'élément actuellement
- * focus s'il est dans le conteneur, à appeler juste avant de remplacer le
- * DOM.
+ * Capture l'id (et, s'il en a une, la valeur + la position du curseur) de
+ * l'élément actuellement focus s'il est dans le conteneur, à appeler juste
+ * avant de remplacer le DOM.
  */
 export function captureFocusedId(container) {
   const focused = document.activeElement
   if (focused && focused.id && container.contains(focused)) {
-    return { id: focused.id, value: 'value' in focused ? focused.value : undefined }
+    return {
+      id: focused.id,
+      value: 'value' in focused ? focused.value : undefined,
+      selectionStart: 'selectionStart' in focused ? focused.selectionStart : undefined,
+      selectionEnd: 'selectionEnd' in focused ? focused.selectionEnd : undefined,
+    }
   }
   return null
 }

@@ -1,4 +1,4 @@
-import { ref, runTransaction, get, onValue, set, update } from 'firebase/database'
+import { ref, runTransaction, get, onValue, set, update, serverTimestamp } from 'firebase/database'
 import { db } from '../firebase/app.js'
 import { getPlayerUid } from '../identity/identity.js'
 import { buildInitialAssignments } from '../game/assignment.js'
@@ -129,6 +129,7 @@ function normalizeRoom(room) {
     ...room,
     claims: room.claims ?? {},
     customMissions: room.customMissions ?? {},
+    kills: room.kills ?? {},
   }
 }
 
@@ -441,4 +442,30 @@ export async function confirmKill({ code, victimUid }) {
   }
 
   await update(ref(db), updates)
+
+  // Journal des kills : écriture séparée, best-effort, volontairement APRÈS
+  // le update() critique ci-dessus, jamais fusionnée dedans. Au sein d'un
+  // même update() multi-chemin, un root.child(autre chemin du même batch) ne
+  // voit pas la nouvelle valeur de ce chemin frère en cours d'écriture (même
+  // quirk que documenté juste au-dessus pour winnerUid/status) — donc le
+  // check `.../alive === false` de la règle kills/$victimUid verrait encore
+  // `true` si cette écriture était bundlée avec celle qui vient justement de
+  // passer alive à false, et ferait échouer TOUT le update() à chaque
+  // confirmation, pas seulement sous attaque. En la séparant, un échec ici
+  // (règle violée, réseau) dégrade seulement le résumé de fin de partie —
+  // jamais la confirmation du kill elle-même, déjà actée ci-dessus.
+  // `confirmedAt` utilise serverTimestamp() (pas Date.now()) car c'est le
+  // seul horodatage du projet comparé, pour un tri affiché, entre des valeurs
+  // écrites par les appareils de joueurs différents (chaque victime écrit sa
+  // propre entrée) — voir NOTES.md pour le détail de cette exception.
+  try {
+    await set(ref(db, `rooms/${code}/kills/${victimUid}`), {
+      killerUid,
+      victimUid,
+      missionId: claim.missionId,
+      confirmedAt: serverTimestamp(),
+    })
+  } catch (err) {
+    console.error("confirmKill : échec de l'écriture du journal des kills (non bloquant) :", err)
+  }
 }

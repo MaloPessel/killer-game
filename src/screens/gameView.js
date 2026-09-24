@@ -1,11 +1,7 @@
 import { declareKill, confirmKill } from '../data/index.js'
-import { MISSIONS } from '../game/missions.js'
+import { resolveMissionText } from '../game/missions.js'
 import { openConfirmDialog, closeConfirmDialog } from '../components/confirmDialog.js'
 import { focusScreen } from './screenFocus.js'
-
-function missionText(missionId, customMissions = {}) {
-  return MISSIONS.find((mission) => mission.id === missionId)?.text ?? customMissions[missionId]?.text ?? missionId
-}
 
 // Au-delà de ce délai, on traite une confirmation de kill comme bloquée
 // plutôt que d'attendre indéfiniment : confirmDialog.js bloque volontairement
@@ -93,7 +89,7 @@ export function renderGameView(container, { room, uid }) {
         <h2>Ta cible</h2>
         <p class="target-pseudo">${privateLoading ? 'Chargement…' : escapeHtml(target?.pseudo ?? '?')}</p>
         <h2>Ta mission</h2>
-        <p>${privateLoading ? 'Chargement de ta mission…' : escapeHtml(missionText(myPrivate.missionId, room.customMissions))}</p>
+        <p>${privateLoading ? 'Chargement de ta mission…' : escapeHtml(resolveMissionText(myPrivate.missionId, room.customMissions))}</p>
       </div>
 
       ${

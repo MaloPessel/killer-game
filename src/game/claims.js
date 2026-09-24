@@ -6,9 +6,17 @@
  * Cas limite : si la nouvelle cible du tueur devient lui-même (il ne reste
  * plus que lui en vie), la partie se termine au lieu de créer une auto-cible.
  *
- * Fonction pure, sans I/O : appelée aussi bien par l'implémentation locale
- * que par une future implémentation Firebase, qui ne changent que le "où on
- * persiste", jamais cette règle de jeu.
+ * Fonction pure, sans I/O — mais appelée uniquement par
+ * roomsRepository.local.js. roomsRepository.firebase.js ne l'appelle
+ * jamais : sa version de confirmKill réimplémente la même règle de jeu à la
+ * main contre les chemins RTDB (transactions bornées, private/{code}/{uid}
+ * séparé), y compris la construction de l'entrée du journal des kills
+ * ci-dessous. Un changement ici (ex. un champ ajouté/renommé) ne se propage
+ * donc pas automatiquement côté Firebase — les deux doivent être mis à jour
+ * en parallèle. Pas d'abstraction partagée pour autant : c'est la même
+ * duplication assumée que pour le reste de confirmKill (marquage
+ * alive/transfert cible-mission/purge des claims), pas un oubli propre à
+ * cette seule entrée.
  */
 export function applyKillConfirmation(room, victimUid) {
   const claim = room.claims[victimUid]
@@ -43,6 +51,18 @@ export function applyKillConfirmation(room, victimUid) {
 
   const gameOver = victim.targetUid === killerUid
 
+  // Journal des kills : une entrée permanente par victime, jamais réécrite
+  // ni supprimée (contrairement à `claims`, consommé ci-dessus). Un joueur
+  // n'est victime qu'une seule fois dans toute la partie (une fois mort, son
+  // uid ne redevient jamais la cible de personne), donc pas de risque
+  // d'écraser une entrée existante ici. `claim.missionId` est la mission que
+  // le tueur avait au moment de déclarer CE kill précis — pas celle qu'il
+  // vient d'hériter de la victime, qui ne s'appliquera qu'au kill suivant.
+  const nextKills = {
+    ...room.kills,
+    [victimUid]: { killerUid, victimUid, missionId: claim.missionId, confirmedAt: Date.now() },
+  }
+
   return {
     ...room,
     players: gameOver
@@ -52,6 +72,7 @@ export function applyKillConfirmation(room, victimUid) {
         }
       : nextPlayers,
     claims: nextClaims,
+    kills: nextKills,
     status: gameOver ? 'finished' : room.status,
     winnerUid: gameOver ? killerUid : room.winnerUid,
   }

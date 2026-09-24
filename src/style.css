@@ -17,6 +17,42 @@
   --shadow:
     rgba(74, 46, 10, 0.22) 0 10px 15px -3px, rgba(74, 46, 10, 0.12) 0 4px 6px -2px;
   --corner-fold-shadow: -3px 3px 5px rgba(74, 46, 10, 0.25);
+  /* Bord arraché partagé par form/#target-card/.stub-card/.result-card/
+     .confirm-dialog-card — une seule coupe réutilisée telle quelle, pas une
+     nouvelle par surface (voir DESIGN.md). #home .masthead a son propre
+     tracé, différent (bord arraché en haut plutôt qu'en bas), donc pas
+     couvert par ce token. */
+  --torn-edge-clip: polygon(
+    0% 0%,
+    100% 0%,
+    100% 98.15%,
+    96.15% 98.1%,
+    92.31% 95.05%,
+    88.46% 97.49%,
+    84.62% 96.83%,
+    80.77% 95.13%,
+    76.92% 98.55%,
+    73.08% 94.65%,
+    69.23% 92.01%,
+    65.38% 93.69%,
+    61.54% 93.89%,
+    57.69% 96.78%,
+    53.85% 95.77%,
+    50% 94.03%,
+    46.15% 93.78%,
+    42.31% 94.76%,
+    38.46% 98.2%,
+    34.62% 94.73%,
+    30.77% 89.6%,
+    26.92% 97.79%,
+    23.08% 95.04%,
+    19.23% 93.37%,
+    15.38% 99.01%,
+    11.54% 98.64%,
+    7.69% 94.87%,
+    3.85% 97.77%,
+    0% 92.28%
+  );
   --paper-grain-1: rgba(74, 46, 10, 0.05);
   --paper-grain-2: rgba(74, 46, 10, 0.035);
   --dialog-backdrop: rgba(36, 26, 11, 0.55);
@@ -159,37 +195,7 @@ form {
   border: 2px solid var(--border);
   border-radius: 3px 3px 0 0;
   box-shadow: var(--shadow);
-  clip-path: polygon(
-    0% 0%,
-    100% 0%,
-    100% 98.15%,
-    96.15% 98.1%,
-    92.31% 95.05%,
-    88.46% 97.49%,
-    84.62% 96.83%,
-    80.77% 95.13%,
-    76.92% 98.55%,
-    73.08% 94.65%,
-    69.23% 92.01%,
-    65.38% 93.69%,
-    61.54% 93.89%,
-    57.69% 96.78%,
-    53.85% 95.77%,
-    50% 94.03%,
-    46.15% 93.78%,
-    42.31% 94.76%,
-    38.46% 98.2%,
-    34.62% 94.73%,
-    30.77% 89.6%,
-    26.92% 97.79%,
-    23.08% 95.04%,
-    19.23% 93.37%,
-    15.38% 99.01%,
-    11.54% 98.64%,
-    7.69% 94.87%,
-    3.85% 97.77%,
-    0% 92.28%
-  );
+  clip-path: var(--torn-edge-clip);
 }
 
 /* Couture : la ficelle qui aurait fermé le paquet, à même le bord haut
@@ -217,6 +223,8 @@ label:has(> input[type='checkbox']) {
   align-items: center;
   gap: 8px;
   padding: 6px 0;
+  min-height: 44px;
+  box-sizing: border-box;
 }
 
 fieldset {
@@ -400,37 +408,7 @@ ul#player-list {
   border: 2px solid var(--border);
   border-radius: 3px 3px 0 0;
   box-shadow: var(--shadow);
-  clip-path: polygon(
-    0% 0%,
-    100% 0%,
-    100% 98.15%,
-    96.15% 98.1%,
-    92.31% 95.05%,
-    88.46% 97.49%,
-    84.62% 96.83%,
-    80.77% 95.13%,
-    76.92% 98.55%,
-    73.08% 94.65%,
-    69.23% 92.01%,
-    65.38% 93.69%,
-    61.54% 93.89%,
-    57.69% 96.78%,
-    53.85% 95.77%,
-    50% 94.03%,
-    46.15% 93.78%,
-    42.31% 94.76%,
-    38.46% 98.2%,
-    34.62% 94.73%,
-    30.77% 89.6%,
-    26.92% 97.79%,
-    23.08% 95.04%,
-    19.23% 93.37%,
-    15.38% 99.01%,
-    11.54% 98.64%,
-    7.69% 94.87%,
-    3.85% 97.77%,
-    0% 92.28%
-  );
+  clip-path: var(--torn-edge-clip);
 }
 
 /* Le pseudo de la cible est une valeur porteuse d'identité (Paper-Not-
@@ -482,37 +460,7 @@ ul#player-list {
   border: 2px solid var(--border);
   border-radius: 3px 3px 0 0;
   box-shadow: var(--shadow);
-  clip-path: polygon(
-    0% 0%,
-    100% 0%,
-    100% 98.15%,
-    96.15% 98.1%,
-    92.31% 95.05%,
-    88.46% 97.49%,
-    84.62% 96.83%,
-    80.77% 95.13%,
-    76.92% 98.55%,
-    73.08% 94.65%,
-    69.23% 92.01%,
-    65.38% 93.69%,
-    61.54% 93.89%,
-    57.69% 96.78%,
-    53.85% 95.77%,
-    50% 94.03%,
-    46.15% 93.78%,
-    42.31% 94.76%,
-    38.46% 98.2%,
-    34.62% 94.73%,
-    30.77% 89.6%,
-    26.92% 97.79%,
-    23.08% 95.04%,
-    19.23% 93.37%,
-    15.38% 99.01%,
-    11.54% 98.64%,
-    7.69% 94.87%,
-    3.85% 97.77%,
-    0% 92.28%
-  );
+  clip-path: var(--torn-edge-clip);
 }
 
 /* --- Écran de fin de partie : le dernier pli du colis, entièrement
@@ -526,37 +474,7 @@ ul#player-list {
   border: 2px solid var(--border);
   border-radius: 3px 0 0 0;
   box-shadow: var(--shadow);
-  clip-path: polygon(
-    0% 0%,
-    100% 0%,
-    100% 98.15%,
-    96.15% 98.1%,
-    92.31% 95.05%,
-    88.46% 97.49%,
-    84.62% 96.83%,
-    80.77% 95.13%,
-    76.92% 98.55%,
-    73.08% 94.65%,
-    69.23% 92.01%,
-    65.38% 93.69%,
-    61.54% 93.89%,
-    57.69% 96.78%,
-    53.85% 95.77%,
-    50% 94.03%,
-    46.15% 93.78%,
-    42.31% 94.76%,
-    38.46% 98.2%,
-    34.62% 94.73%,
-    30.77% 89.6%,
-    26.92% 97.79%,
-    23.08% 95.04%,
-    19.23% 93.37%,
-    15.38% 99.01%,
-    11.54% 98.64%,
-    7.69% 94.87%,
-    3.85% 97.77%,
-    0% 92.28%
-  );
+  clip-path: var(--torn-edge-clip);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -602,6 +520,33 @@ ul#player-list {
   font-size: 24px;
   line-height: 120%;
   letter-spacing: -0.005em;
+}
+
+/* Résumé de fin de partie : chrome utilitaire (comme ul#player-list/
+   .tag-chip), pas un nouveau contour déchiré — le torn-edge est réservé aux
+   surfaces nommées dans DESIGN.md (form/masthead/#target-card/.stub-card/
+   .result-card/la boîte de confirmation), jamais appliqué par défaut à tout
+   nouveau rectangle. */
+#kill-log-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  li {
+    padding: 10px 12px;
+    background: var(--tag-bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+  }
+}
+
+.kill-log-mission {
+  margin-top: 4px;
+  font-size: 15px;
+  color: var(--text);
 }
 
 /* --- Écran d'accueil : la fiche est posée sur le colis, le titre déborde
@@ -779,37 +724,7 @@ dialog.confirm-dialog::backdrop {
   border: 2px solid var(--border);
   border-radius: 3px 3px 0 0;
   box-shadow: var(--shadow);
-  clip-path: polygon(
-    0% 0%,
-    100% 0%,
-    100% 98.15%,
-    96.15% 98.1%,
-    92.31% 95.05%,
-    88.46% 97.49%,
-    84.62% 96.83%,
-    80.77% 95.13%,
-    76.92% 98.55%,
-    73.08% 94.65%,
-    69.23% 92.01%,
-    65.38% 93.69%,
-    61.54% 93.89%,
-    57.69% 96.78%,
-    53.85% 95.77%,
-    50% 94.03%,
-    46.15% 93.78%,
-    42.31% 94.76%,
-    38.46% 98.2%,
-    34.62% 94.73%,
-    30.77% 89.6%,
-    26.92% 97.79%,
-    23.08% 95.04%,
-    19.23% 93.37%,
-    15.38% 99.01%,
-    11.54% 98.64%,
-    7.69% 94.87%,
-    3.85% 97.77%,
-    0% 92.28%
-  );
+  clip-path: var(--torn-edge-clip);
 }
 
 @media (prefers-reduced-motion: no-preference) {
