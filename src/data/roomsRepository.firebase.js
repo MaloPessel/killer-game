@@ -469,3 +469,61 @@ export async function confirmKill({ code, victimUid }) {
     console.error("confirmKill : échec de l'écriture du journal des kills (non bloquant) :", err)
   }
 }
+
+export async function refuseDeath({ code, victimUid }) {
+  const room = await getRoom(code)
+  if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
+  if (room.status !== 'playing') throw failure('ROOM_NOT_PLAYING', "La partie n'est pas en cours.")
+
+  const claim = room.claims?.[victimUid]
+  if (!claim || claim.status !== 'pending') {
+    throw failure('NO_PENDING_CLAIM', 'Aucun kill en attente de confirmation pour ce joueur.')
+  }
+  if (room.players?.[victimUid]?.deathRefusalUsed === true) {
+    throw failure('DEATH_REFUSAL_ALREADY_USED', 'Tu as déjà utilisé ton unique refus.')
+  }
+
+  // Même logique qu'applyDeathRefusal (game/claims.js), portée sur les
+  // chemins RTDB. Pas de transaction, contrairement à confirmKill : un seul
+  // update() multi-chemin suffit à rendre le refus exclusif, parce que la
+  // branche « suppression » de la règle claims/$victimUid exige
+  // data.exists(). Si le claim a déjà disparu côté serveur (confirmé depuis
+  // un autre onglet, purgé parce que le tueur est mort entre-temps), la
+  // suppression est refusée et TOUT l'update avec elle — jamais de refus
+  // consommé pour rien, ni de claim supprimé sans consommer le refus.
+  // Vérifié en live, course refus/confirmation comprise, par
+  // test-lot6-death-refusal.mjs. Pas de runTransaction() non plus, donc pas
+  // d'exposition au piège du cache froid du SDK (voir NOTES.md).
+  //
+  // Le même update() dépose aussi le signal « ta cible a refusé » dans le
+  // private/ du tueur de CE claim (lisible par lui seul) : c'est lui, et
+  // uniquement lui, qui doit apprendre le refus, et seulement après sa
+  // propre tentative (gameView.js en dérive l'affichage). Cette écriture ne
+  // peut PAS être séparée, pour la raison inverse du journal des kills de
+  // confirmKill : la règle refusedByUid lit le claim via root.child(), qui
+  // voit l'état d'avant l'écriture — le claim existe encore dans ce même
+  // update(), mais aurait déjà disparu pour une écriture faite après coup.
+  // La règle exige aussi, via newData remonté jusqu'à la racine, que
+  // deathRefusalUsed passe à true dans cette même écriture : le signal ne
+  // peut pas être forgé seul sans dépenser le vrai refus. En prime, si le
+  // claim a changé de tueur entre la lecture ci-dessus et ce commit, le
+  // killerUid écrit ici ne correspond plus et tout l'update est rejeté.
+  try {
+    await update(ref(db), {
+      [`rooms/${code}/claims/${victimUid}`]: null,
+      [`rooms/${code}/players/${victimUid}/deathRefusalUsed`]: true,
+      [`private/${code}/${claim.killerUid}/refusedByUid`]: victimUid,
+    })
+  } catch (err) {
+    // Les pré-checks ci-dessus lisent un instantané qui peut être dépassé au
+    // moment du commit. Le refus plausible sur ce chemin est le claim déjà
+    // disparu (voir plus haut) ; le refus déjà consommé ne peut pas en être
+    // la cause, la règle acceptant de réécrire `true` sur `true`. Même
+    // remappage que joinRoom/declareKill plutôt que de laisser fuiter
+    // l'erreur Firebase brute jusqu'à l'UI.
+    if (err.code === 'PERMISSION_DENIED') {
+      throw failure('NO_PENDING_CLAIM', 'Aucun kill en attente de confirmation pour ce joueur.')
+    }
+    throw err
+  }
+}

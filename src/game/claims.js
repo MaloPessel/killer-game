@@ -77,3 +77,39 @@ export function applyKillConfirmation(room, victimUid) {
     winnerUid: gameOver ? killerUid : room.winnerUid,
   }
 }
+
+/**
+ * Transformation pure appliquée quand une victime refuse le kill déclaré
+ * contre elle, avec son unique refus de la partie : le claim disparaît
+ * (la victime reste vivante, le tueur doit re-déclarer s'il retente) et le
+ * refus est marqué comme consommé. Rien d'autre ne bouge — ni `alive`, ni
+ * cible/mission, ni `kills` : un refus n'est pas une élimination.
+ *
+ * Suppression plutôt qu'un statut 'refused' laissé en place : `claims` est
+ * une collection transitoire (applyKillConfirmation la consomme de la même
+ * façon), et un claim resté présent bloquerait toute nouvelle déclaration
+ * sur cette cible (declareKill refuse tant que claims[victimUid] existe).
+ *
+ * Le tueur de CE claim reçoit `refusedByUid` : un signal dirigé vers lui
+ * seul, dont gameView.js dérive la mention « ta cible a refusé » (côté
+ * Firebase, il vit sous private/{code}/{killerUid} ; ici, comme
+ * targetUid/missionId, directement sur players/{uid}).
+ *
+ * Même duplication assumée qu'applyKillConfirmation : appelée uniquement
+ * par roomsRepository.local.js, roomsRepository.firebase.js#refuseDeath
+ * réimplémente la même règle à la main contre les chemins RTDB — un
+ * changement ici doit être reporté là-bas en parallèle.
+ */
+export function applyDeathRefusal(room, victimUid) {
+  const { [victimUid]: refusedClaim, ...nextClaims } = room.claims
+  const { killerUid } = refusedClaim
+  return {
+    ...room,
+    players: {
+      ...room.players,
+      [victimUid]: { ...room.players[victimUid], deathRefusalUsed: true },
+      [killerUid]: { ...room.players[killerUid], refusedByUid: victimUid },
+    },
+    claims: nextClaims,
+  }
+}

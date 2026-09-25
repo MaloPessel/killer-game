@@ -431,6 +431,28 @@ ul#player-list {
   color: var(--text-h);
 }
 
+.claim-note {
+  margin-top: 8px;
+  font-size: 14px;
+  color: var(--text);
+}
+
+/* Même rangée que .confirm-dialog-actions : le secondaire (Refuser) à
+   côté de l'unique action ruban (Confirmer), jamais seul. Les boutons
+   s'étirent quand la rangée passe à la ligne sur un écran étroit, pour
+   garder une vraie cible tactile plutôt que deux boutons tassés. */
+.claim-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 12px;
+
+  & > button {
+    flex: 1 1 auto;
+  }
+}
+
 /* Le seul moment animé de cet écran : la nouvelle est là, elle glisse en
    place plutôt que d'apparaître d'un coup — la partie a changé sans toi. */
 @media (prefers-reduced-motion: no-preference) {

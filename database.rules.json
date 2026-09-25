@@ -36,7 +36,7 @@
         "players": {
           "$uid": {
             ".write": "auth.uid === $uid && (data.exists() || root.child('rooms/'+$code+'/status').val() === 'lobby')",
-            ".validate": "newData.hasChildren(['pseudo','alive','joinedAt'])",
+            ".validate": "newData.hasChildren(['pseudo','alive','joinedAt']) && (data.child('deathRefusalUsed').val() !== true || newData.child('deathRefusalUsed').val() === true)",
 
             "pseudo": {
               ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 40"
@@ -46,6 +46,9 @@
             },
             "joinedAt": {
               ".validate": "newData.isNumber()"
+            },
+            "deathRefusalUsed": {
+              ".validate": "newData.val() === true && (data.val() === true || (root.child('rooms/'+$code+'/status').val() === 'playing' && root.child('rooms/'+$code+'/claims/'+$uid).exists()))"
             },
 
             "$other": { ".validate": false }
@@ -133,6 +136,9 @@
           },
           "missionId": {
             ".validate": "newData.val() === null || newData.isString()"
+          },
+          "refusedByUid": {
+            ".validate": "newData.val() === null || (newData.val() === auth.uid && root.child('rooms/'+$code+'/claims/'+auth.uid+'/killerUid').val() === $uid && root.child('rooms/'+$code+'/players/'+auth.uid+'/deathRefusalUsed').val() !== true && newData.parent().parent().parent().parent().child('rooms/'+$code+'/players/'+auth.uid+'/deathRefusalUsed').val() === true)"
           },
 
           "$other": { ".validate": false }

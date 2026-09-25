@@ -1,4 +1,4 @@
-import { declareKill, confirmKill } from '../data/index.js'
+import { declareKill, confirmKill, refuseDeath } from '../data/index.js'
 import { resolveMissionText } from '../game/missions.js'
 import { openConfirmDialog, closeConfirmDialog } from '../components/confirmDialog.js'
 import { focusScreen } from './screenFocus.js'
@@ -16,6 +16,13 @@ const CONFIRM_KILL_TIMEOUT_MS = 12000
 
 const CONFIRM_KILL_TIMEOUT_MESSAGE =
   'Ça prend du temps… Vérifie ta connexion. Si tu annules ou réessaies, cette tentative peut quand même aboutir plus tard.'
+
+// Même délai, même raison que pour confirmKill ci-dessus : refuseDeath est
+// lui aussi une écriture RTDB sans mécanisme d'annulation.
+const REFUSE_DEATH_TIMEOUT_MS = CONFIRM_KILL_TIMEOUT_MS
+
+const REFUSE_DEATH_TIMEOUT_MESSAGE =
+  'Ça prend du temps… Vérifie ta connexion. Si tu annules ou réessaies, ton refus peut quand même aboutir plus tard.'
 
 /**
  * Fait échouer explicitement une promesse qui traîne trop longtemps plutôt
@@ -61,14 +68,30 @@ export function renderGameView(container, { room, uid }) {
     // joueur qui l'avait déclarée meurt avant d'être lui-même confirmé,
     // applyKillConfirmation (claims.js) purge sa propre réclamation en
     // attente — sans ça, la boîte continuerait à montrer une accusation déjà
-    // retirée, avec un bouton Confirmer toujours actif. No-op si rien n'est
-    // ouvert.
+    // retirée, avec un bouton Confirmer toujours actif. Même mécanique,
+    // générique, pour la boîte de refus : un claim purgé la ferme aussi, et un
+    // refus réussi la ferme dès l'événement local optimiste (voir le handler
+    // de #refuse-death-btn pour ce que ça implique côté erreurs tardives).
+    // No-op si rien n'est ouvert.
     closeConfirmDialog()
   }
   const killerPseudo = room.players[claimOnMe?.killerUid]?.pseudo ?? '?'
   const myPendingClaim = Object.values(room.claims).find(
     (claim) => claim.killerUid === uid && claim.status === 'pending'
   )
+  // Un seul refus par joueur sur toute la partie (voir refuseDeath) : une
+  // fois consommé, le bandeau ne propose plus que la confirmation.
+  const refusalAvailable = room.players[uid]?.deathRefusalUsed !== true
+  // Signal dirigé, déposé dans MON private/ par la victime au moment de son
+  // refus — jamais dérivé de deathRefusalUsed, public et lisible par tous :
+  // un tueur qui hérite d'une cible ayant déjà refusé face à quelqu'un
+  // d'autre ne doit rien en savoir avant sa propre tentative. Rien ne
+  // l'efface jamais : l'affichage se dérive de l'état courant. Il disparaît
+  // dès que je re-déclare (myPendingClaim), et ne revient jamais après une
+  // confirmation, puisque ma cible change alors. Une future « annulation de
+  // kill » devra en revanche l'effacer elle-même, sinon il réapparaîtrait.
+  const refusedByMyTarget =
+    !privateLoading && !myPendingClaim && myPrivate.refusedByUid != null && myPrivate.refusedByUid === myPrivate.targetUid
 
   container.innerHTML = `
     <section id="game">
@@ -79,7 +102,11 @@ export function renderGameView(container, { room, uid }) {
           ? `
             <div id="pending-claim-banner" role="alert">
               <p><strong>${escapeHtml(killerPseudo)}</strong> prétend t'avoir éliminé.</p>
-              <button id="confirm-kill-btn">Confirmer mon élimination</button>
+              ${refusalAvailable ? '' : `<p class="claim-note">Tu as déjà utilisé ton unique refus.</p>`}
+              <div class="claim-actions">
+                ${refusalAvailable ? `<button id="refuse-death-btn" class="button-secondary">Refuser ma mort</button>` : ''}
+                <button id="confirm-kill-btn">Confirmer mon élimination</button>
+              </div>
             </div>
           `
           : ''
@@ -91,6 +118,12 @@ export function renderGameView(container, { room, uid }) {
         <h2>Ta mission</h2>
         <p>${privateLoading ? 'Chargement de ta mission…' : escapeHtml(resolveMissionText(myPrivate.missionId, room.customMissions))}</p>
       </div>
+
+      ${
+        refusedByMyTarget
+          ? `<p id="refusal-notice" role="status"><strong>${escapeHtml(target?.pseudo ?? 'Ta cible')}</strong> a refusé ton kill et a utilisé son unique refus : ta prochaine tentative ne pourra plus être refusée.</p>`
+          : ''
+      }
 
       ${
         privateLoading
@@ -136,6 +169,16 @@ export function renderGameView(container, { room, uid }) {
       // requête ratée pour qu'un nouvel essai en relance une vraie, plutôt
       // que de rejouer indéfiniment la même erreur déjà réglée.
       let realCall = null
+      // Même garde que dialogClosed dans le handler de #refuse-death-btn
+      // plus bas, pour la même raison, vérifiée en live : la transaction de
+      // confirmKill retire le claim localement dès son premier essai (événement
+      // optimiste du SDK), avant que `alive: false` ne soit écrit. Le re-rendu
+      // intermédiaire qui en résulte ferme la boîte via closeConfirmDialog(),
+      // bien avant la fin de confirmKill. Un échec survenu ensuite (la
+      // transaction abandonnée au retour en ligne parce que le claim a été
+      // purgé entre-temps, ou l'update() qui suit rejeté) ne s'afficherait
+      // alors nulle part.
+      let dialogClosed = false
       // Interpolé via textContent dans la boîte, pas innerHTML : pas besoin
       // d'escapeHtml ici, contrairement aux autres valeurs dynamiques du fichier.
       await openConfirmDialog({
@@ -146,13 +189,19 @@ export function renderGameView(container, { room, uid }) {
         onConfirm: () => {
           if (!realCall) {
             realCall = confirmKill({ code: room.code, victimUid: uid })
-            realCall.catch(() => {
+            realCall.catch((err) => {
               realCall = null
+              if (!dialogClosed) return // encore ouverte : la boîte affiche elle-même l'erreur
+              // Absent si l'écran est déjà passé en 'dead' : rien à signaler
+              // dans ce cas, l'élimination a bien eu lieu.
+              const errorEl = container.querySelector('#game-error')
+              if (errorEl) errorEl.textContent = `Ton élimination n'a pas pu être enregistrée : ${err.message}`
             })
           }
           return withTimeout(realCall, CONFIRM_KILL_TIMEOUT_MS, CONFIRM_KILL_TIMEOUT_MESSAGE)
         },
       })
+      dialogClosed = true
       // roomScreen.js re-rend gameView pour CHAQUE mise à jour de room, pas
       // seulement sur un changement d'état (voir renderForState) : une mise à
       // jour sans rapport (un autre joueur agit ailleurs dans la chaîne)
@@ -163,6 +212,51 @@ export function renderGameView(container, { room, uid }) {
       // aussi en échec la remise au h1 par roomScreen.js (bloquée tant que le
       // <dialog> modal a le focus). On corrige les deux cas ici, quelle que
       // soit l'issue de la boîte.
+      if (!container.contains(document.activeElement)) {
+        focusScreen(container)
+      }
+    })
+  }
+
+  const refuseBtn = container.querySelector('#refuse-death-btn')
+  if (refuseBtn) {
+    refuseBtn.addEventListener('click', async () => {
+      // Même mémo que realCall dans le handler de #confirm-kill-btn plus haut,
+      // et pour la même raison (un retry ne doit pas relancer une deuxième
+      // écriture concurrente de la première) — mais une closure propre à ce
+      // handler, jamais une variable partagée avec celui de la confirmation.
+      let realCall = null
+      // Passe à true une fois la boîte refermée, quelle qu'en soit la raison.
+      // L'écriture du refus retire le claim localement avant même que le
+      // serveur l'ait accepté (événement optimiste du SDK). Le re-rendu qui
+      // suit appelle alors closeConfirmDialog() (voir claimOnMe plus haut),
+      // qui ferme la boîte et fait taire sa session. Un rejet serveur arrivé
+      // APRÈS cette fermeture ne s'afficherait donc nulle part : on le
+      // remonte dans #game-error, relu au moment du rejet, car le conteneur
+      // a pu être re-rendu entre-temps.
+      let dialogClosed = false
+      await openConfirmDialog({
+        title: 'Refuser ta mort ?',
+        message: `Tu ne peux refuser qu'une seule fois dans toute la partie. ${killerPseudo} devra retenter son coup.`,
+        confirmLabel: 'Refuser ma mort',
+        cancelLabel: 'Annuler',
+        onConfirm: () => {
+          if (!realCall) {
+            realCall = refuseDeath({ code: room.code, victimUid: uid })
+            realCall.catch((err) => {
+              realCall = null
+              if (!dialogClosed) return // encore ouverte : la boîte affiche elle-même l'erreur
+              const errorEl = container.querySelector('#game-error')
+              if (errorEl) errorEl.textContent = `Ton refus n'a pas pu être enregistré : ${err.message}`
+            })
+          }
+          return withTimeout(realCall, REFUSE_DEATH_TIMEOUT_MS, REFUSE_DEATH_TIMEOUT_MESSAGE)
+        },
+      })
+      dialogClosed = true
+      // Même remise de focus que pour #confirm-kill-btn : un refus réussi
+      // retire le bandeau (et ce bouton) du DOM pendant que la boîte est
+      // encore ouverte.
       if (!container.contains(document.activeElement)) {
         focusScreen(container)
       }

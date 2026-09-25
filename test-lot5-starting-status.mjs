@@ -12,8 +12,9 @@
 //
 // Lancer avec : node --env-file=.env.local test-lot5-starting-status.mjs
 //
-// Non committé, non branché à un runner — cohérent avec la convention du
-// repo pour ces scripts de vérification ponctuels (voir NOTES.md).
+// Committé à la racine du repo (contrairement à test-lot1.mjs/test-lot4.mjs,
+// jamais versionnés), mais non branché à un runner : lancé à la main, comme
+// les autres scripts de vérification ponctuels (voir NOTES.md).
 
 import { initializeApp, deleteApp } from 'firebase/app'
 import { getAuth, signInAnonymously } from 'firebase/auth'

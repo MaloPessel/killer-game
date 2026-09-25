@@ -1,6 +1,6 @@
 import { readJSON, writeJSON, subscribe } from './localTransport.js'
 import { buildInitialAssignments } from '../game/assignment.js'
-import { applyKillConfirmation } from '../game/claims.js'
+import { applyKillConfirmation, applyDeathRefusal } from '../game/claims.js'
 import { resolveMissionPool } from '../game/missions.js'
 import { getPlayerUid } from '../identity/identity.js'
 
@@ -199,4 +199,22 @@ export async function confirmKill({ code, victimUid }) {
 
   const nextRoom = applyKillConfirmation(room, victimUid)
   writeRoom(nextRoom)
+}
+
+export async function refuseDeath({ code, victimUid }) {
+  await assertActingAsCurrentPlayer(victimUid)
+
+  const room = readRoom(code)
+  if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
+  if (room.status !== 'playing') throw failure('ROOM_NOT_PLAYING', "La partie n'est pas en cours.")
+
+  const claim = room.claims[victimUid]
+  if (!claim || claim.status !== 'pending') {
+    throw failure('NO_PENDING_CLAIM', 'Aucun kill en attente de confirmation pour ce joueur.')
+  }
+  if (room.players[victimUid].deathRefusalUsed === true) {
+    throw failure('DEATH_REFUSAL_ALREADY_USED', 'Tu as déjà utilisé ton unique refus.')
+  }
+
+  writeRoom(applyDeathRefusal(room, victimUid))
 }
