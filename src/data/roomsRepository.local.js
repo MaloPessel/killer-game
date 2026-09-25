@@ -218,3 +218,23 @@ export async function refuseDeath({ code, victimUid }) {
 
   writeRoom(applyDeathRefusal(room, victimUid))
 }
+
+export async function cancelKill({ code, killerUid }) {
+  await assertActingAsCurrentPlayer(killerUid)
+
+  const room = readRoom(code)
+  if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
+  if (room.status !== 'playing') throw failure('ROOM_NOT_PLAYING', "La partie n'est pas en cours.")
+
+  const pending = Object.entries(room.claims).find(
+    ([, claim]) => claim.killerUid === killerUid && claim.status === 'pending'
+  )
+  if (!pending) {
+    throw failure('NO_PENDING_CLAIM', 'Aucune accusation en attente : ta cible a peut-être déjà répondu.')
+  }
+
+  // Une seule clé supprimée, rien d'autre ne bouge (voir la version Firebase) :
+  // pas de transformation pure dans game/claims.js pour si peu.
+  delete room.claims[pending[0]]
+  writeRoom(room)
+}

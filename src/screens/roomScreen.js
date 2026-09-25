@@ -6,6 +6,8 @@ import { renderGameView } from './gameView.js'
 import { renderDeadView } from './deadView.js'
 import { renderFinishedView } from './finishedView.js'
 import { focusScreen, restoreFocus, captureFocusedId } from './screenFocus.js'
+import { closeConfirmDialog } from '../components/confirmDialog.js'
+import { setStatusAnnouncement } from './statusAnnouncer.js'
 
 // Élément à focus en priorité quand la vue *change* pour arriver dans cet
 // état (sinon on retombe sur le h1 de l'écran). Uniquement pour les états
@@ -96,6 +98,22 @@ function renderForState(container, room, uid, code, previousState) {
   const state = deriveViewState(room, uid)
   const stateChanged = state !== previousState
   const focused = stateChanged ? null : captureFocusedId(container)
+
+  // Toutes les boîtes de confirmation sont ouvertes depuis gameView, et
+  // gameView les ferme lui-même quand leur claim disparaît. Mais s'il n'est
+  // plus rendu du tout (écran de mort, de fin), cette fermeture n'a jamais
+  // lieu : c'est le cas quand la disparition du claim et le changement
+  // d'écran arrivent dans un même événement (reconnexion après une coupure,
+  // mort confirmée depuis un autre onglet). Vérifié en live : sans ceci, la
+  // boîte reste ouverte, modale, par-dessus l'écran suivant. Fermée AVANT le
+  // rendu, pour que la prise de focus de cet écran ne soit pas bloquée par
+  // la modale. No-op si rien n'est ouvert. Même raison pour la région live
+  // de l'avis de refus (statusAnnouncer.js) : seul gameView la tient à jour,
+  // elle garderait sinon un texte périmé, lisible au lecteur d'écran.
+  if (state !== 'playing' && state !== 'awaiting-confirmation') {
+    closeConfirmDialog()
+    setStatusAnnouncement('')
+  }
 
   switch (state) {
     case 'not-found':

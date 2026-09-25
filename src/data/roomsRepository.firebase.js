@@ -527,3 +527,43 @@ export async function refuseDeath({ code, victimUid }) {
     throw err
   }
 }
+
+export async function cancelKill({ code, killerUid }) {
+  const room = await getRoom(code)
+  if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
+  if (room.status !== 'playing') throw failure('ROOM_NOT_PLAYING', "La partie n'est pas en cours.")
+
+  // Recherche par killerUid dans room.claims plutôt que via private/{code}/
+  // {killerUid}/targetUid : c'est le claim lui-même qu'on retire, pas la
+  // cible courante. Un tueur n'a jamais plus d'un claim en attente, puisque
+  // sa cible ne change qu'en consommant justement ce claim (confirmKill).
+  const pending = Object.entries(room.claims ?? {}).find(
+    ([, claim]) => claim.killerUid === killerUid && claim.status === 'pending'
+  )
+  if (!pending) {
+    throw failure('NO_PENDING_CLAIM', 'Aucune accusation en attente : ta cible a peut-être déjà répondu.')
+  }
+  const [victimUid] = pending
+
+  // Rien d'autre à écrire : pas de kills (jamais écrit avant confirmKill),
+  // pas de deathRefusalUsed (la victime n'a rien fait), et refusedByUid est
+  // volontairement conservé — si la cible avait déjà refusé ce tueur, la
+  // mention de gameView.js réapparaît après l'annulation, et elle reste vraie.
+  //
+  // Pas de transaction, même raisonnement que refuseDeath : la branche
+  // « suppression » de la règle claims/$victimUid exige data.exists() et
+  // relit le killerUid STOCKÉ. Si la victime a confirmé ou refusé entre-temps,
+  // ou si le claim appartient désormais à un autre tueur (celui-ci est mort,
+  // son héritier a redéclaré), l'écriture est rejetée. Face à la transaction
+  // de confirmKill, un seul gagnant aussi : si l'annulation passe d'abord, la
+  // transaction est réexécutée sur null et abandonne d'elle-même. Vérifié en
+  // live, dans les deux ordres, par test-lot7-cancel-kill.mjs.
+  try {
+    await update(ref(db), { [`rooms/${code}/claims/${victimUid}`]: null })
+  } catch (err) {
+    if (err.code === 'PERMISSION_DENIED') {
+      throw failure('NO_PENDING_CLAIM', 'Aucune accusation en attente : ta cible a peut-être déjà répondu.')
+    }
+    throw err
+  }
+}

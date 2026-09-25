@@ -1,11 +1,14 @@
 let refs = null
 let sessionId = 0
+// Clé passée par l'appelant de la boîte actuellement ouverte (voir
+// closeConfirmDialog). Seulement significative tant que la boîte est ouverte.
+let currentKey = null
 
 function ensureDialog() {
   if (refs) return refs
 
   const dialog = document.createElement('dialog')
-  dialog.className = 'confirm-dialog'
+  dialog.className = 'confirm-dialog paper-lift'
   dialog.setAttribute('aria-labelledby', 'confirm-dialog-title')
   dialog.setAttribute('aria-describedby', 'confirm-dialog-message')
   dialog.innerHTML = `
@@ -53,14 +56,24 @@ function ensureDialog() {
 /**
  * Ferme la boîte sans attendre, si elle est ouverte — y compris pendant
  * qu'un onConfirm est en vol (contrairement à Annuler/Echap/clic sur le
- * fond, volontairement bloqués tant qu'une confirmation est en cours). À
- * appeler quand l'écran qui l'a ouverte disparaît pour une autre raison que
- * la boîte elle-même (changement de route) : montée sur document.body, la
- * boîte ne fait sinon partie d'aucun sous-arbre qu'un changement d'écran
- * démonte, et resterait ouverte au-dessus du nouvel écran avec une closure
- * onConfirm toujours liée à l'ancienne room/uid.
+ * fond, volontairement bloqués tant qu'une confirmation est en cours).
+ *
+ * Sans argument : fermeture inconditionnelle, à appeler quand l'écran qui
+ * l'a ouverte disparaît pour une autre raison que la boîte elle-même
+ * (changement de route, main.js) : montée sur document.body, la boîte ne
+ * fait sinon partie d'aucun sous-arbre qu'un changement d'écran démonte, et
+ * resterait ouverte au-dessus du nouvel écran avec une closure onConfirm
+ * toujours liée à l'ancienne room/uid.
+ *
+ * Avec `key` : ne ferme que si la boîte ouverte a été ouverte avec cette
+ * même clé, no-op total sinon (y compris sans invalider la session en
+ * cours). gameView.js ferme ainsi chaque boîte sur la condition de SON rôle
+ * uniquement : un joueur à la fois victime (claim sur lui) et tueur (claim
+ * déclaré par lui) ne doit pas voir sa boîte d'annulation fermée parce que
+ * le claim sur lui a disparu, ni l'inverse.
  */
-export function closeConfirmDialog() {
+export function closeConfirmDialog(key) {
+  if (key !== undefined && (!refs?.dialog.open || currentKey !== key)) return
   if (refs?.dialog.open) refs.dialog.close()
   // Invalide toute session en vol même si aucune nouvelle boîte ne se
   // rouvre ensuite (sans quoi un handleConfirm() encore en attente au
@@ -82,12 +95,13 @@ export function closeConfirmDialog() {
  * une erreur d'`onConfirm()` s'affiche dans la boîte elle-même et la laisse
  * ouverte pour réessayer.
  *
- * Un champ `tone`/`variant` pourra être ajouté plus tard (ex. pour une
- * annulation de kill ou un refus de mort à venir) sans changer cette forme.
+ * `key` (facultatif) identifie le rôle de l'appelant, pour qu'un
+ * closeConfirmDialog(key) ne ferme que ses propres boîtes (voir plus haut).
  */
-export function openConfirmDialog({ title, message, confirmLabel, cancelLabel, onConfirm }) {
+export function openConfirmDialog({ title, message, confirmLabel, cancelLabel, onConfirm, key = null }) {
   const { dialog, titleEl, messageEl, errorEl, confirmBtn, cancelBtn } = ensureDialog()
   if (dialog.open) dialog.close()
+  currentKey = key
 
   // Identifie cet appel face aux autres appels sur ce même singleton. Un
   // onConfirm() en vol quand closeConfirmDialog() force la fermeture (ou

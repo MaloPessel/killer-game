@@ -48,38 +48,42 @@ export function renderLobbyView(container, { room, uid }) {
           .join('')}
       </ul>
 
-      <form id="add-mission-form">
-        <label>
-          Ajouter une mission personnalisée
-          <input id="mission-text" name="text" required autocomplete="off" maxlength="${MAX_MISSION_TEXT_LENGTH}" />
-        </label>
-        <button type="submit">Ajouter</button>
-      </form>
+      <div class="paper-lift">
+        <form id="add-mission-form">
+          <label>
+            Ajouter une mission personnalisée
+            <input id="mission-text" name="text" required autocomplete="off" maxlength="${MAX_MISSION_TEXT_LENGTH}" />
+          </label>
+          <button type="submit">Ajouter</button>
+        </form>
+      </div>
       <p>${missionCountLabel(customMissionCount)}</p>
       <p id="add-mission-error" role="alert"></p>
 
       ${
         isHost
           ? `
-            <form id="start-form">
-              <fieldset>
-                <legend>Missions pour cette partie</legend>
-                <label>
-                  <input type="radio" name="missionMode" value="fixed" ${selectedMissionMode === 'fixed' ? 'checked' : ''} />
-                  Liste fixe uniquement
-                </label>
-                <label>
-                  <input type="radio" name="missionMode" value="custom" ${customMissionCount === 0 ? 'disabled' : ''} ${selectedMissionMode === 'custom' ? 'checked' : ''} />
-                  Missions personnalisées uniquement
-                </label>
-                <label>
-                  <input type="radio" name="missionMode" value="both" ${selectedMissionMode === 'both' ? 'checked' : ''} />
-                  Les deux combinées
-                </label>
-              </fieldset>
-              <button id="start-btn" type="submit" ${canStart ? '' : 'disabled'}>Démarrer la partie</button>
-              ${canStart ? '' : `<p>Il faut au moins ${MIN_PLAYERS_TO_START} joueurs pour démarrer.</p>`}
-            </form>
+            <div class="paper-lift">
+              <form id="start-form">
+                <fieldset>
+                  <legend>Missions pour cette partie</legend>
+                  <label>
+                    <input type="radio" name="missionMode" value="fixed" ${selectedMissionMode === 'fixed' ? 'checked' : ''} />
+                    Liste fixe uniquement
+                  </label>
+                  <label>
+                    <input type="radio" name="missionMode" value="custom" ${customMissionCount === 0 ? 'disabled' : ''} ${selectedMissionMode === 'custom' ? 'checked' : ''} />
+                    Missions personnalisées uniquement
+                  </label>
+                  <label>
+                    <input type="radio" name="missionMode" value="both" ${selectedMissionMode === 'both' ? 'checked' : ''} />
+                    Les deux combinées
+                  </label>
+                </fieldset>
+                <button id="start-btn" type="submit" ${canStart ? '' : 'disabled class="button-unavailable" aria-describedby="start-hint"'}>Démarrer la partie</button>
+                ${canStart ? '' : `<p id="start-hint">Il faut au moins ${MIN_PLAYERS_TO_START} joueurs pour démarrer.</p>`}
+              </form>
+            </div>
           `
           : '<p>En attente que l’hôte démarre la partie…</p>'
       }

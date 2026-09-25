@@ -5,6 +5,7 @@ import { renderRoomScreen } from './screens/roomScreen.js'
 import { focusScreen } from './screens/screenFocus.js'
 import { getPlayerUid } from './identity/identity.js'
 import { closeConfirmDialog } from './components/confirmDialog.js'
+import { setStatusAnnouncement } from './screens/statusAnnouncer.js'
 import * as roomsData from './data/index.js'
 
 // Expose la couche de données en mode dev pour du debug/test manuel depuis
@@ -23,6 +24,9 @@ onRouteChange((route) => {
   // sans cet appel elle resterait ouverte par-dessus le nouvel écran, avec
   // sa closure onConfirm toujours liée à l'ancienne room/uid.
   closeConfirmDialog()
+  // Même chose pour la région live de statusAnnouncer.js, elle aussi hors
+  // de #app : aucun écran d'une autre route ne la remettrait à zéro.
+  setStatusAnnouncement('')
 
   if (cleanupCurrentScreen) {
     cleanupCurrentScreen()
