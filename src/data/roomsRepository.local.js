@@ -1,6 +1,6 @@
 import { readJSON, writeJSON, subscribe } from './localTransport.js'
 import { buildInitialAssignments } from '../game/assignment.js'
-import { applyKillConfirmation, applyDeathRefusal } from '../game/claims.js'
+import { applyKillConfirmation, applyDeathRefusal, findPendingClaimByKiller } from '../game/claims.js'
 import { resolveMissionPool, resolveRoomMissionPool, pickReplacementMissionId } from '../game/missions.js'
 import { getPlayerUid } from '../identity/identity.js'
 
@@ -237,15 +237,13 @@ export async function cancelKill({ code, killerUid }) {
   if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
   if (room.status !== 'playing') throw failure('ROOM_NOT_PLAYING', "La partie n'est pas en cours.")
 
-  const pending = Object.entries(room.claims).find(
-    ([, claim]) => claim.killerUid === killerUid && claim.status === 'pending'
-  )
+  const pending = findPendingClaimByKiller(room, killerUid)
   if (!pending) {
     throw failure('NO_PENDING_CLAIM', 'Aucune accusation en attente : ta cible a peut-être déjà répondu.')
   }
 
   // Une seule clé supprimée, rien d'autre ne bouge (voir la version Firebase) :
   // pas de transformation pure dans game/claims.js pour si peu.
-  delete room.claims[pending[0]]
+  delete room.claims[pending.victimUid]
   writeRoom(room)
 }

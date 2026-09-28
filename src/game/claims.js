@@ -127,3 +127,21 @@ export function applyDeathRefusal(room, victimUid, newKillerMissionId) {
     claims: nextClaims,
   }
 }
+
+/**
+ * Le claim en attente déclaré par `killerUid`, avec l'uid de sa victime
+ * (clé de room.claims), ou null s'il n'y en a pas. Un tueur n'en a jamais
+ * plus d'un : sa cible ne change qu'en consommant justement ce claim.
+ *
+ * Contrairement aux deux transformations ci-dessus, partagée pour de vrai
+ * par gameView.js et les deux cancelKill (Firebase et local) : c'est une
+ * lecture, sans chemin RTDB à réimplémenter. Le jour où un claim gagne un
+ * autre statut que 'pending' (ex. 'confirming', limitation connue #5), c'est
+ * le seul endroit à relire.
+ */
+export function findPendingClaimByKiller(room, killerUid) {
+  const entry = Object.entries(room.claims ?? {}).find(
+    ([, claim]) => claim.killerUid === killerUid && claim.status === 'pending'
+  )
+  return entry ? { victimUid: entry[0], claim: entry[1] } : null
+}

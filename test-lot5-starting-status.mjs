@@ -265,3 +265,6 @@ if (failures > 0) {
   console.error(`${failures} itération(s) ont laissé un joueur zombie ou un état incohérent.`)
   process.exit(1)
 }
+// Sortie explicite : sans elle, le SDK garde des handles ouverts (auth,
+// connexion RTDB) et le script ne se termine jamais seul après un succès.
+process.exit(0)

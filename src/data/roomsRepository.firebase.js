@@ -3,6 +3,7 @@ import { db } from '../firebase/app.js'
 import { getPlayerUid } from '../identity/identity.js'
 import { buildInitialAssignments } from '../game/assignment.js'
 import { resolveMissionPool, resolveRoomMissionPool, pickReplacementMissionId } from '../game/missions.js'
+import { findPendingClaimByKiller } from '../game/claims.js'
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' // sans 0/O/1/I
 export const MIN_PLAYERS_TO_START = 3
@@ -575,13 +576,11 @@ export async function cancelKill({ code, killerUid }) {
   // {killerUid}/targetUid : c'est le claim lui-même qu'on retire, pas la
   // cible courante. Un tueur n'a jamais plus d'un claim en attente, puisque
   // sa cible ne change qu'en consommant justement ce claim (confirmKill).
-  const pending = Object.entries(room.claims ?? {}).find(
-    ([, claim]) => claim.killerUid === killerUid && claim.status === 'pending'
-  )
+  const pending = findPendingClaimByKiller(room, killerUid)
   if (!pending) {
     throw failure('NO_PENDING_CLAIM', 'Aucune accusation en attente : ta cible a peut-être déjà répondu.')
   }
-  const [victimUid] = pending
+  const { victimUid } = pending
 
   // Rien d'autre à écrire : pas de kills (jamais écrit avant confirmKill),
   // pas de deathRefusalUsed (la victime n'a rien fait), et refusedByUid est
