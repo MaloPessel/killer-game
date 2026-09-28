@@ -39,7 +39,7 @@ export function renderFinishedView(container, { room, uid }) {
                           a éliminé
                           <strong>${escapeHtml(room.players[entry.victimUid]?.pseudo ?? '?')}</strong>
                         </p>
-                        <p class="kill-log-mission">Mission : « ${escapeHtml(resolveMissionText(entry.missionId, room.customMissions))} »</p>
+                        <p class="kill-log-mission">Mission : « ${escapeHtml(resolveMissionText(entry.missionId, room.customMissions))} »</p>
                       </li>
                     `
                   )
@@ -50,7 +50,7 @@ export function renderFinishedView(container, { room, uid }) {
           : ''
       }
 
-      <a href="#/" class="cta-link">Retour à l'accueil</a>
+      <a href="#/" class="cta-link">Retour à l’accueil</a>
     </section>
   `
 }

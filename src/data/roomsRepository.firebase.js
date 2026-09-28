@@ -188,7 +188,7 @@ export function subscribeToRoom(code, callback) {
       // non catché : sans private/{code}/{uid} souscrit, la room continue
       // de s'afficher (room-listener toujours actif) mais sans cible ni
       // mission tant que ça n'est pas résolu — pas un échec silencieux total.
-      console.error('subscribeToRoom: échec de getPlayerUid() pour le listener privé :', err)
+      console.error('subscribeToRoom: échec de getPlayerUid() pour le listener privé :', err)
     })
 
   return () => {
@@ -201,7 +201,7 @@ export function subscribeToRoom(code, callback) {
 export async function addCustomMission({ uid, code, text }) {
   const room = await getRoom(code)
   if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
-  if (room.status !== 'lobby') throw failure('ROOM_NOT_IN_LOBBY', "La partie n'est plus en lobby.")
+  if (room.status !== 'lobby') throw failure('ROOM_NOT_IN_LOBBY', "La partie n’est plus en lobby.")
   if (!room.players?.[uid]) throw failure('PLAYER_NOT_FOUND', 'Joueur introuvable dans cette room.')
 
   const trimmed = text.trim()
@@ -236,7 +236,7 @@ export async function addCustomMission({ uid, code, text }) {
     // neuf et `uid` déjà vérifié membre juste au-dessus, le seul refus
     // plausible sur ce chemin est bien cette condition de statut.
     if (err.code === 'PERMISSION_DENIED') {
-      throw failure('ROOM_NOT_IN_LOBBY', "La partie n'est plus en lobby.")
+      throw failure('ROOM_NOT_IN_LOBBY', "La partie n’est plus en lobby.")
     }
     throw err
   }
@@ -245,8 +245,8 @@ export async function addCustomMission({ uid, code, text }) {
 export async function startGame({ uid, code, missionMode = 'fixed' }) {
   const room = await getRoom(code)
   if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
-  if (room.status !== 'lobby') throw failure('ROOM_NOT_IN_LOBBY', "La partie n'est plus en lobby.")
-  if (room.hostUid !== uid) throw failure('NOT_HOST', "Seul l'hôte peut démarrer la partie.")
+  if (room.status !== 'lobby') throw failure('ROOM_NOT_IN_LOBBY', "La partie n’est plus en lobby.")
+  if (room.hostUid !== uid) throw failure('NOT_HOST', "Seul l’hôte peut démarrer la partie.")
 
   const playerCount = Object.keys(room.players ?? {}).length
   if (playerCount < MIN_PLAYERS_TO_START) {
@@ -283,7 +283,7 @@ export async function startGame({ uid, code, missionMode = 'fixed' }) {
     return 'starting'
   })
   if (!claimResult.committed) {
-    throw failure('ROOM_NOT_IN_LOBBY', "La partie n'est plus en lobby.")
+    throw failure('ROOM_NOT_IN_LOBBY', "La partie n’est plus en lobby.")
   }
 
   // Temps 2 — on relit `players` maintenant que plus personne ne peut y
@@ -324,7 +324,7 @@ export async function declareKill({ code, killerUid }) {
   // {auth.uid}/targetUid correspond exactement à la victime déclarée.
   const room = await getRoom(code)
   if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
-  if (room.status !== 'playing') throw failure('ROOM_NOT_PLAYING', "La partie n'est pas en cours.")
+  if (room.status !== 'playing') throw failure('ROOM_NOT_PLAYING', "La partie n’est pas en cours.")
 
   const killer = room.players?.[killerUid]
   if (!killer) throw failure('PLAYER_NOT_FOUND', 'Joueur introuvable dans cette room.')
@@ -377,7 +377,7 @@ export async function declareKill({ code, killerUid }) {
 export async function confirmKill({ code, victimUid }) {
   const room = await getRoom(code)
   if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
-  if (room.status !== 'playing') throw failure('ROOM_NOT_PLAYING', "La partie n'est pas en cours.")
+  if (room.status !== 'playing') throw failure('ROOM_NOT_PLAYING', "La partie n’est pas en cours.")
 
   const claim = room.claims?.[victimUid]
   if (!claim || claim.status !== 'pending') {
@@ -475,14 +475,14 @@ export async function confirmKill({ code, victimUid }) {
       confirmedAt: serverTimestamp(),
     })
   } catch (err) {
-    console.error("confirmKill : échec de l'écriture du journal des kills (non bloquant) :", err)
+    console.error("confirmKill : échec de l’écriture du journal des kills (non bloquant) :", err)
   }
 }
 
 export async function refuseDeath({ code, victimUid }) {
   const room = await getRoom(code)
   if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
-  if (room.status !== 'playing') throw failure('ROOM_NOT_PLAYING', "La partie n'est pas en cours.")
+  if (room.status !== 'playing') throw failure('ROOM_NOT_PLAYING', "La partie n’est pas en cours.")
 
   const claim = room.claims?.[victimUid]
   if (!claim || claim.status !== 'pending') {
@@ -570,7 +570,7 @@ export async function refuseDeath({ code, victimUid }) {
 export async function cancelKill({ code, killerUid }) {
   const room = await getRoom(code)
   if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
-  if (room.status !== 'playing') throw failure('ROOM_NOT_PLAYING', "La partie n'est pas en cours.")
+  if (room.status !== 'playing') throw failure('ROOM_NOT_PLAYING', "La partie n’est pas en cours.")
 
   // Recherche par killerUid dans room.claims plutôt que via private/{code}/
   // {killerUid}/targetUid : c'est le claim lui-même qu'on retire, pas la
@@ -578,7 +578,7 @@ export async function cancelKill({ code, killerUid }) {
   // sa cible ne change qu'en consommant justement ce claim (confirmKill).
   const pending = findPendingClaimByKiller(room, killerUid)
   if (!pending) {
-    throw failure('NO_PENDING_CLAIM', 'Aucune accusation en attente : ta cible a peut-être déjà répondu.')
+    throw failure('NO_PENDING_CLAIM', 'Aucune accusation en attente : ta cible a peut-être déjà répondu.')
   }
   const { victimUid } = pending
 
@@ -599,7 +599,7 @@ export async function cancelKill({ code, killerUid }) {
     await update(ref(db), { [`rooms/${code}/claims/${victimUid}`]: null })
   } catch (err) {
     if (err.code === 'PERMISSION_DENIED') {
-      throw failure('NO_PENDING_CLAIM', 'Aucune accusation en attente : ta cible a peut-être déjà répondu.')
+      throw failure('NO_PENDING_CLAIM', 'Aucune accusation en attente : ta cible a peut-être déjà répondu.')
     }
     throw err
   }

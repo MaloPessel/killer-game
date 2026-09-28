@@ -17,7 +17,7 @@ function ensureDialog() {
     <div class="confirm-dialog-card">
       <h2 id="confirm-dialog-title"></h2>
       <p id="confirm-dialog-message"></p>
-      <p id="confirm-dialog-error" role="alert"></p>
+      <p id="confirm-dialog-error" class="error-line" role="alert"></p>
       <div class="confirm-dialog-actions">
         <button type="button" class="confirm-dialog-cancel button-secondary"></button>
         <button type="button" class="confirm-dialog-confirm"></button>

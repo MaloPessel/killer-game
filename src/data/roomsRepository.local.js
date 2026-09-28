@@ -56,7 +56,7 @@ async function assertActingAsCurrentPlayer(claimedUid) {
   if (currentUid !== claimedUid) {
     throw failure(
       'IDENTITY_MISMATCH',
-      "L'identifiant fourni ne correspond pas au joueur de cet onglet (pas une vraie garantie de sécurité, juste un garde-fou local contre un usage accidentel)."
+      "L’identifiant fourni ne correspond pas au joueur de cet onglet (pas une vraie garantie de sécurité, juste un garde-fou local contre un usage accidentel)."
     )
   }
 }
@@ -116,7 +116,7 @@ export function subscribeToRoom(code, callback) {
 export async function addCustomMission({ uid, code, text }) {
   const room = readRoom(code)
   if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
-  if (room.status !== 'lobby') throw failure('ROOM_NOT_IN_LOBBY', "La partie n'est plus en lobby.")
+  if (room.status !== 'lobby') throw failure('ROOM_NOT_IN_LOBBY', "La partie n’est plus en lobby.")
   if (!room.players[uid]) throw failure('PLAYER_NOT_FOUND', 'Joueur introuvable dans cette room.')
 
   const trimmed = text.trim()
@@ -135,8 +135,8 @@ export async function addCustomMission({ uid, code, text }) {
 export async function startGame({ uid, code, missionMode = 'fixed' }) {
   const room = readRoom(code)
   if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
-  if (room.status !== 'lobby') throw failure('ROOM_NOT_IN_LOBBY', "La partie n'est plus en lobby.")
-  if (room.hostUid !== uid) throw failure('NOT_HOST', "Seul l'hôte peut démarrer la partie.")
+  if (room.status !== 'lobby') throw failure('ROOM_NOT_IN_LOBBY', "La partie n’est plus en lobby.")
+  if (room.hostUid !== uid) throw failure('NOT_HOST', "Seul l’hôte peut démarrer la partie.")
 
   const playerCount = Object.keys(room.players).length
   if (playerCount < MIN_PLAYERS_TO_START) {
@@ -167,7 +167,7 @@ export async function declareKill({ code, killerUid }) {
 
   const room = readRoom(code)
   if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
-  if (room.status !== 'playing') throw failure('ROOM_NOT_PLAYING', "La partie n'est pas en cours.")
+  if (room.status !== 'playing') throw failure('ROOM_NOT_PLAYING', "La partie n’est pas en cours.")
 
   const killer = room.players[killerUid]
   if (!killer) throw failure('PLAYER_NOT_FOUND', 'Joueur introuvable dans cette room.')
@@ -193,7 +193,7 @@ export async function confirmKill({ code, victimUid }) {
 
   const room = readRoom(code)
   if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
-  if (room.status !== 'playing') throw failure('ROOM_NOT_PLAYING', "La partie n'est pas en cours.")
+  if (room.status !== 'playing') throw failure('ROOM_NOT_PLAYING', "La partie n’est pas en cours.")
 
   const claim = room.claims[victimUid]
   if (!claim || claim.status !== 'pending') {
@@ -209,7 +209,7 @@ export async function refuseDeath({ code, victimUid }) {
 
   const room = readRoom(code)
   if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
-  if (room.status !== 'playing') throw failure('ROOM_NOT_PLAYING', "La partie n'est pas en cours.")
+  if (room.status !== 'playing') throw failure('ROOM_NOT_PLAYING', "La partie n’est pas en cours.")
 
   const claim = room.claims[victimUid]
   if (!claim || claim.status !== 'pending') {
@@ -235,11 +235,11 @@ export async function cancelKill({ code, killerUid }) {
 
   const room = readRoom(code)
   if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
-  if (room.status !== 'playing') throw failure('ROOM_NOT_PLAYING', "La partie n'est pas en cours.")
+  if (room.status !== 'playing') throw failure('ROOM_NOT_PLAYING', "La partie n’est pas en cours.")
 
   const pending = findPendingClaimByKiller(room, killerUid)
   if (!pending) {
-    throw failure('NO_PENDING_CLAIM', 'Aucune accusation en attente : ta cible a peut-être déjà répondu.')
+    throw failure('NO_PENDING_CLAIM', 'Aucune accusation en attente : ta cible a peut-être déjà répondu.')
   }
 
   // Une seule clé supprimée, rien d'autre ne bouge (voir la version Firebase) :

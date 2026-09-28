@@ -114,7 +114,7 @@ export function applyDeathRefusal(room, victimUid, newKillerMissionId) {
   // bruyamment, pas laisser silencieusement le tueur avec l'ancienne (ni
   // l'effacer avec un undefined).
   if (newKillerMissionId === undefined) {
-    throw new Error('applyDeathRefusal : newKillerMissionId manquant')
+    throw new Error('applyDeathRefusal : newKillerMissionId manquant')
   }
   const killer = room.players[killerUid]
   return {

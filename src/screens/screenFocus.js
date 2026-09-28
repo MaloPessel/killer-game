@@ -37,7 +37,7 @@ export function restoreFocus(container, focused) {
   if (!target) return
   if (focused.value !== undefined && 'value' in target) {
     target.value = focused.value
-    if (focused.selectionStart !== undefined && 'setSelectionRange' in target) {
+    if (focused.selectionStart != null && 'setSelectionRange' in target) {
       target.setSelectionRange(focused.selectionStart, focused.selectionEnd)
     }
   }
@@ -65,9 +65,21 @@ export function captureFocusedId(container) {
     return {
       id: focused.id,
       value: 'value' in focused ? focused.value : undefined,
-      selectionStart: 'selectionStart' in focused ? focused.selectionStart : undefined,
-      selectionEnd: 'selectionEnd' in focused ? focused.selectionEnd : undefined,
+      ...readSelection(focused),
     }
   }
   return null
+}
+
+// Position du curseur d'un champ texte, ou rien. Un input radio/checkbox a
+// bien selectionStart, mais il vaut null (ou lève selon le moteur), et
+// setSelectionRange y lève InvalidStateError : sans ce filtre, restaurer le
+// focus d'un bouton radio du lobby faisait échouer tout le re-rendu.
+function readSelection(el) {
+  try {
+    if (typeof el.selectionStart !== 'number') return {}
+    return { selectionStart: el.selectionStart, selectionEnd: el.selectionEnd }
+  } catch {
+    return {}
+  }
 }

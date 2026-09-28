@@ -3,6 +3,7 @@ import { onRouteChange } from './router.js'
 import { renderHomeScreen } from './screens/homeScreen.js'
 import { renderRoomScreen } from './screens/roomScreen.js'
 import { focusScreen } from './screens/screenFocus.js'
+import { syncDocumentTitle } from './screens/documentTitle.js'
 import { getPlayerUid } from './identity/identity.js'
 import { closeConfirmDialog } from './components/confirmDialog.js'
 import { setStatusAnnouncement } from './screens/statusAnnouncer.js'
@@ -42,6 +43,7 @@ onRouteChange((route) => {
     cleanupCurrentScreen = renderRoomScreen(app, route.code)
   } else {
     renderHomeScreen(app)
+    syncDocumentTitle(app)
     focusScreen(app)
   }
 })

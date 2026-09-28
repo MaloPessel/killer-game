@@ -131,6 +131,12 @@ h2 {
   letter-spacing: -0.01em;
   color: var(--text-h);
   text-wrap: balance;
+  /* Un seul mot plus large que l'écran (« personnalisées » en Unbounded, texte
+     agrandi à 200 %) débordait sinon et faisait défiler la page de côté :
+     césure française (lang="fr") quand le navigateur la connaît, coupure en
+     dernier recours sinon. */
+  overflow-wrap: break-word;
+  hyphens: auto;
 }
 
 h1 {
@@ -233,6 +239,10 @@ label {
   flex-direction: column;
   gap: 6px;
   font-size: 0.9375rem;
+  /* Même filet que h1/h2 : un long mot (« personnalisées », texte agrandi)
+     se coupe plutôt que de déborder. */
+  overflow-wrap: break-word;
+  hyphens: auto;
 }
 
 label:has(> input[type='radio']),
@@ -256,6 +266,10 @@ label:has(> input[type='radio']) > input {
 }
 
 fieldset {
+  /* Le navigateur donne à fieldset min-inline-size: min-content : il ne
+     rétrécissait jamais sous son plus long mot et, texte agrandi sur un
+     écran étroit, sortait de la carte et de l'écran. */
+  min-inline-size: 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -284,6 +298,14 @@ input {
   &:focus-visible {
     outline: 2px solid var(--accent-border);
     outline-offset: 1px;
+  }
+
+  /* Deux pixels de rouge sans décaler la mise en page : la bordure
+     (1px) plus un liseré intérieur. Un changement de teinte sur 1px seul
+     passait inaperçu sur le kraft clair. */
+  &[aria-invalid='true'] {
+    border-color: var(--danger);
+    box-shadow: inset 0 0 0 1px var(--danger);
   }
 }
 
@@ -318,8 +340,12 @@ input.code-input {
 
 /* Le ruban : la seule couleur qui bouge, réservée à l'action possible.
    Remplissage plein (pas juste un contour) pour qu'il se détache vraiment
-   du papier kraft de la carte, pas juste une variante plus pâle du fond. */
-button {
+   du papier kraft de la carte, pas juste une variante plus pâle du fond.
+   Un lien qui agit comme le seul geste possible sur son écran (.cta-link,
+   ex. retour à l'accueil en fin de partie) reprend exactement ce ruban :
+   gabarit commun ici, états propres à chacun plus bas. */
+button,
+.cta-link {
   font: inherit;
   font-family: var(--display);
   font-weight: 700;
@@ -331,10 +357,13 @@ button {
   color: var(--ribbon-ink);
   background: var(--ribbon);
   box-shadow: var(--shadow);
-  cursor: pointer;
   transition:
     transform 0.15s cubic-bezier(0.16, 1, 0.3, 1),
     box-shadow 0.15s;
+}
+
+button {
+  cursor: pointer;
 
   &:hover:not(:disabled) {
     transform: translateY(-1px);
@@ -367,26 +396,10 @@ button.button-unavailable:disabled {
   opacity: 1;
 }
 
-/* Un lien qui agit comme le seul geste possible sur son écran (ex. retour
-   à l'accueil en fin de partie) reprend exactement le ruban du bouton. */
 .cta-link {
   display: inline-flex;
   align-self: flex-start;
-  font: inherit;
-  font-family: var(--display);
-  font-weight: 700;
-  font-size: 0.9375rem;
-  letter-spacing: 0.01em;
-  padding: 13px 20px;
-  border-radius: 3px;
-  border: 2px solid var(--ribbon-ink);
-  color: var(--ribbon-ink);
-  background: var(--ribbon);
-  box-shadow: var(--shadow);
   text-decoration: none;
-  transition:
-    transform 0.15s cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 0.15s;
 
   &:hover {
     transform: translateY(-1px);
@@ -430,6 +443,10 @@ ul#player-list {
 
   li {
     display: flex;
+    /* Les puces « hôte »/« toi » passent à la ligne plutôt que d'écraser
+       le pseudo : texte agrandi sur écran étroit, « Camille » se coupait
+       sinon lettre par lettre (overflow-wrap: anywhere ci-dessus). */
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     padding: 10px 12px;
@@ -464,10 +481,28 @@ ul#player-list {
   border-color: var(--accent-border);
 }
 
-[role='alert'] {
+/* .error-line : une ligne d'erreur qui garde son message affiché sans
+   rôle live d'un rendu à l'autre (voir screens/errorLine.js) ; même aspect
+   qu'une ligne role="alert". */
+[role='alert'],
+.error-line {
   color: var(--danger);
   font-size: 0.9375rem;
+}
+
+[role='alert'] {
   min-height: 1em;
+}
+
+/* Ligne d'erreur vide dans une carte : présente pour les lecteurs d'écran
+   (une région live doit exister avant son message), mais sans place à
+   l'écran, gap de la carte compris (12px pour form comme pour la boîte de
+   confirmation). Sans ça, la boîte gardait ~50px vides entre son message
+   et ses boutons. */
+form > .error-line:empty,
+.confirm-dialog-card > .error-line:empty {
+  min-height: 0;
+  margin-top: -12px;
 }
 
 .room-code {
@@ -592,6 +627,18 @@ ul#player-list {
   clip-path: var(--torn-edge-clip);
 }
 
+/* --- Lobby : chaque groupe (joueurs, missions personnalisées) garde son
+   titre près de son contenu ; le gap de section (24px) les sépare. --- */
+.lobby-group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+
+  & h2 {
+    margin: 0;
+  }
+}
+
 /* --- Écran de fin de partie : le dernier pli du colis, entièrement
    déroulé — le seul autre endroit après l'accueil qui mérite le même
    traitement masthead (bord arraché + coin qui se décolle). --- */
@@ -611,24 +658,11 @@ ul#player-list {
   }
 }
 
+/* Coin d'étiquette qui se décolle, partagé avec #home .masthead::before
+   (voir plus bas, avec le tracé commun) : ici un cran plus petit. */
 #finished .result-card::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  right: 0;
   width: 32px;
   height: 32px;
-  /* Triangle dessiné par le dégradé conique (moitié haut-droite du carré :
-     fond kraft en haut, rabat en bas à droite) plutôt que par clip-path,
-     qui découperait aussi l'ombre : drop-shadow() est appliqué avant
-     clip-path dans le rendu, box-shadow comme filter y disparaissaient. */
-  background: conic-gradient(
-    var(--bg) 0deg 44deg,
-    color-mix(in srgb, var(--border) 45%, var(--bg)) 46deg 134deg,
-    transparent 136deg 314deg,
-    var(--bg) 316deg
-  );
-  filter: drop-shadow(var(--corner-fold-shadow));
 }
 
 /* Le verdict porte l'identité du moment : plus grand et plus affirmé
@@ -730,14 +764,14 @@ ul#player-list {
 }
 
 /* Coin d'étiquette qui se décolle : rappelle que tout ceci est posé sur
-   le paquet, pas juste une carte plate. */
-#home .masthead::before {
+   le paquet, pas juste une carte plate. Même coin sur la carte de fin de
+   partie (taille propre à chacun). */
+#home .masthead::before,
+#finished .result-card::before {
   content: '';
   position: absolute;
   top: 0;
   right: 0;
-  width: 34px;
-  height: 34px;
   /* Triangle dessiné par le dégradé conique (moitié haut-droite du carré :
      fond kraft en haut, rabat en bas à droite) plutôt que par clip-path,
      qui découperait aussi l'ombre : drop-shadow() est appliqué avant
@@ -749,6 +783,11 @@ ul#player-list {
     var(--bg) 316deg
   );
   filter: drop-shadow(var(--corner-fold-shadow));
+}
+
+#home .masthead::before {
+  width: 34px;
+  height: 34px;
 }
 
 #home h1 {
@@ -766,14 +805,18 @@ ul#player-list {
   max-width: 46ch;
 }
 
+/* minmax(0, 1fr) plutôt que 1fr : une piste 1fr ne descend jamais sous la
+   largeur min-content de son contenu, et la largeur intrinsèque d'un input
+   (~20 caractères) grandit avec le texte. À 200 % elle poussait les cartes
+   hors de l'écran (défilement horizontal). */
 #home .forms {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 20px;
   align-items: start;
 
   @media (max-width: 640px) {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -806,6 +849,8 @@ ul#player-list {
 
 .room-code-tag input.code-input {
   border: none;
+  /* Jamais son propre liseré d'erreur : c'est l'étiquette qui le porte. */
+  box-shadow: none;
   background: transparent;
   padding: 9px 0;
   width: 6ch;
@@ -828,13 +873,20 @@ ul#player-list {
 
 .room-code-share {
   display: flex;
+  /* À la ligne quand la place manque (texte agrandi, écran étroit) : le
+     code, en mono agrandi, ne peut pas rétrécir, et sortait sinon de
+     l'écran. L'étiquette passe alors sous « Code à partager ». */
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   font-size: 0.9375rem;
 }
 
-#home-error {
-  margin-top: 16px;
+/* Le code en cause (introuvable, vide) : la bordure de l'étiquette porte
+   l'état, l'input qu'elle contient n'en a pas. */
+.room-code-tag:has(input[aria-invalid='true']) {
+  border-color: var(--danger);
+  box-shadow: inset 0 0 0 1px var(--danger);
 }
 
 /* --- Boîte de confirmation : le moment où le colis change vraiment de

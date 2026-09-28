@@ -5,6 +5,7 @@ import { openConfirmDialog, closeConfirmDialog } from '../components/confirmDial
 import { focusScreen } from './screenFocus.js'
 import { setStatusAnnouncement } from './statusAnnouncer.js'
 import { errorMessageFor } from '../errors/errorMessages.js'
+import { errorLineHtml, clearErrorLine, showErrorLine } from './errorLine.js'
 
 // Au-delà de ce délai, on traite une action confirmée par boîte
 // (confirmation, refus, annulation) comme bloquée plutôt que d'attendre
@@ -36,6 +37,36 @@ const CANCEL_KILL_TIMEOUT_MESSAGE =
 // claim (celui sur moi).
 const CLAIM_ON_ME_DIALOG = 'claim-on-me'
 const MY_CLAIM_DIALOG = 'my-claim'
+
+// Dernier message de #game-error, ré-injecté à chaque rendu (voir
+// errorLine.js) : sinon la mise à jour suivante, de n'importe quel joueur,
+// l'effaçait. Surtout pour le rejet tardif de runDialogAction, qui arrive
+// typiquement à une reconnexion, au milieu d'une rafale de mises à jour.
+// Vidé au début de la prochaine action du joueur.
+let gameError = ''
+
+// Vrai pendant l'appel à declareKill : le bouton reste désactivé même
+// re-créé par un re-rendu entre-temps. declareKill attend deux lectures
+// avant sa transaction, et une mise à jour de room tombée dans cette
+// fenêtre recréait le bouton actif ; un second clic échouait alors en
+// CLAIM_ALREADY_PENDING alors que la première déclaration avait abouti.
+let declarePending = false
+
+// Appelé par roomScreen.js à chaque entrée dans une room.
+export function resetGameViewState() {
+  gameError = ''
+  declarePending = false
+}
+
+function setGameError(container, text) {
+  gameError = text
+  showErrorLine(container, 'game-error', text)
+}
+
+function clearGameError(container) {
+  gameError = ''
+  clearErrorLine(container, 'game-error')
+}
 
 /**
  * Fait échouer explicitement une promesse qui traîne trop longtemps plutôt
@@ -128,16 +159,16 @@ async function runDialogAction({
     confirmLabel,
     cancelLabel,
     onConfirm: () => {
+      clearGameError(container)
       if (!realCall) {
         realCall = action()
         realCall.catch((err) => {
           realCall = null
           if (!dialogClosed) return // encore ouverte : la boîte affiche elle-même l'erreur
-          // Absent si l'écran est déjà passé en 'dead' après une
-          // confirmation : rien à signaler dans ce cas, l'élimination a bien
-          // eu lieu.
-          const errorEl = container.querySelector('#game-error')
-          if (errorEl) errorEl.textContent = `${lateErrorPrefix}${errorMessageFor(err)}`
+          // #game-error est absent si l'écran est déjà passé en 'dead' après
+          // une confirmation : rien ne s'affiche alors, et c'est voulu,
+          // l'élimination a bien eu lieu.
+          setGameError(container, `${lateErrorPrefix}${errorMessageFor(err)}`)
         })
       }
       return withTimeout(realCall, DIALOG_ACTION_TIMEOUT_MS, timeoutMessage)
@@ -239,7 +270,7 @@ export function renderGameView(container, { room, uid }) {
   // seul, ne sait pas lequel des deux cas s'est produit.
   setStatusAnnouncement(
     refusedByMyTarget
-      ? `${target?.pseudo ?? 'Ta cible'} a refusé ton kill : son unique refus est consommé. Ta mission a peut-être changé, vérifie-la avant de retenter. Ta prochaine tentative ne pourra plus être refusée.`
+      ? `${target?.pseudo ?? 'Ta cible'} a refusé ton kill : son unique refus est consommé. Ta mission a peut-être changé, vérifie-la avant de retenter. Ta prochaine tentative ne pourra plus être refusée.`
       : ''
   )
 
@@ -258,7 +289,7 @@ export function renderGameView(container, { room, uid }) {
         claimOnMe?.status === 'pending'
           ? `
             <div id="pending-claim-banner" data-killer-uid="${escapeHtml(claimOnMe.killerUid)}" ${claimBannerIsNew ? 'role="alert"' : ''}>
-              <p><strong>${escapeHtml(killerPseudo)}</strong> prétend t'avoir éliminé.</p>
+              <p><strong>${escapeHtml(killerPseudo)}</strong> prétend t’avoir éliminé.</p>
               ${refusalAvailable ? '' : `<p class="claim-note">Tu as déjà utilisé ton unique refus.</p>`}
               <div class="claim-actions">
                 ${refusalAvailable ? `<button id="refuse-death-btn" class="button-secondary">Refuser ma mort</button>` : ''}
@@ -280,7 +311,7 @@ export function renderGameView(container, { room, uid }) {
 
       ${
         refusedByMyTarget
-          ? `<p id="refusal-notice"><strong>${escapeHtml(target?.pseudo ?? 'Ta cible')}</strong> a refusé ton kill : son unique refus est consommé. Ta mission a peut-être changé, vérifie-la avant de retenter. Ta prochaine tentative ne pourra plus être refusée.</p>`
+          ? `<p id="refusal-notice"><strong>${escapeHtml(target?.pseudo ?? 'Ta cible')}</strong> a refusé ton kill : son unique refus est consommé. Ta mission a peut-être changé, vérifie-la avant de retenter. Ta prochaine tentative ne pourra plus être refusée.</p>`
           : ''
       }
 
@@ -296,23 +327,30 @@ export function renderGameView(container, { room, uid }) {
                 </div>
               </div>
             `
-            : `<button id="declare-kill-btn"${declareIsSecondary ? ' class="button-secondary"' : ''}>J'ai éliminé ma cible</button>`
+            : `<button id="declare-kill-btn"${declareIsSecondary ? ' class="button-secondary"' : ''}${declarePending ? ' disabled' : ''}>J’ai éliminé ma cible</button>`
       }
 
-      <p id="game-error" role="alert"></p>
+      ${errorLineHtml('game-error', gameError)}
     </section>
   `
 
   const declareBtn = container.querySelector('#declare-kill-btn')
   if (declareBtn) {
     declareBtn.addEventListener('click', async () => {
+      if (declarePending) return
+      declarePending = true
       declareBtn.disabled = true
-      const errorEl = container.querySelector('#game-error')
+      clearGameError(container)
       try {
         await declareKill({ code: room.code, killerUid: uid })
       } catch (err) {
-        errorEl.textContent = errorMessageFor(err)
-        declareBtn.disabled = false
+        setGameError(container, errorMessageFor(err))
+      } finally {
+        declarePending = false
+        // Le bouton courant, pas celui du clic : un re-rendu a pu le recréer.
+        // Absent après un succès (remplacé par #pending-declaration).
+        const currentBtn = container.querySelector('#declare-kill-btn')
+        if (currentBtn) currentBtn.disabled = false
       }
     })
   }
@@ -323,13 +361,13 @@ export function renderGameView(container, { room, uid }) {
       runDialogAction({
         container,
         key: CLAIM_ON_ME_DIALOG,
-        title: 'Confirmer ton élimination ?',
-        message: `${killerPseudo} prétend t'avoir éliminé. Cette action est définitive : ta cible et ta mission passeront à ${killerPseudo}.`,
+        title: 'Confirmer ton élimination ?',
+        message: `${killerPseudo} prétend t’avoir éliminé. Cette action est définitive : ta cible et ta mission passeront à ${killerPseudo}.`,
         confirmLabel: 'Confirmer mon élimination',
         cancelLabel: 'Annuler',
         action: () => confirmKill({ code: room.code, victimUid: uid }),
         timeoutMessage: CONFIRM_KILL_TIMEOUT_MESSAGE,
-        lateErrorPrefix: "Ton élimination n'a pas pu être enregistrée : ",
+        lateErrorPrefix: "Ton élimination n’a pas pu être enregistrée : ",
         // h1 : l'écran passe en 'dead' en cas de succès.
         returnFocusSelector: null,
       })
@@ -342,13 +380,13 @@ export function renderGameView(container, { room, uid }) {
       runDialogAction({
         container,
         key: CLAIM_ON_ME_DIALOG,
-        title: 'Refuser ta mort ?',
-        message: `Tu ne peux refuser qu'une seule fois dans toute la partie. ${killerPseudo} devra retenter son coup, et recevra une nouvelle mission si une autre est disponible.`,
+        title: 'Refuser ta mort ?',
+        message: `Tu ne peux refuser qu’une seule fois dans toute la partie. ${killerPseudo} devra retenter son coup, et recevra une nouvelle mission si une autre est disponible.`,
         confirmLabel: 'Refuser ma mort',
         cancelLabel: 'Annuler',
         action: () => refuseDeath({ code: room.code, victimUid: uid }),
         timeoutMessage: REFUSE_DEATH_TIMEOUT_MESSAGE,
-        lateErrorPrefix: "Ton refus n'a pas pu être enregistré : ",
+        lateErrorPrefix: "Ton refus n’a pas pu être enregistré : ",
         // h1 : un refus réussi retire le bandeau, et ce bouton avec.
         returnFocusSelector: null,
       })
@@ -362,13 +400,13 @@ export function renderGameView(container, { room, uid }) {
       runDialogAction({
         container,
         key: MY_CLAIM_DIALOG,
-        title: 'Retirer ton accusation ?',
+        title: 'Retirer ton accusation ?',
         message: `${targetPseudo} ne sera plus accusé·e. Tu pourras redéclarer ce kill plus tard.`,
         confirmLabel: 'Retirer mon accusation',
         cancelLabel: 'Garder',
         action: () => cancelKill({ code: room.code, killerUid: uid }),
         timeoutMessage: CANCEL_KILL_TIMEOUT_MESSAGE,
-        lateErrorPrefix: "Ton annulation n'a pas pu être enregistrée : ",
+        lateErrorPrefix: "Ton annulation n’a pas pu être enregistrée : ",
         // Jamais #declare-kill-btn : il déclare sans confirmation, et un
         // Entrée réflexe juste après avoir retiré l'accusation la relancerait
         // aussitôt. Ordre du document : une accusation contre moi apparue
