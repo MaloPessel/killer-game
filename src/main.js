@@ -7,12 +7,15 @@ import { getPlayerUid } from './identity/identity.js'
 import { closeConfirmDialog } from './components/confirmDialog.js'
 import { setStatusAnnouncement } from './screens/statusAnnouncer.js'
 import * as roomsData from './data/index.js'
+import { trackInputModality } from './inputModality.js'
 
 // Expose la couche de données en mode dev pour du debug/test manuel depuis
 // la console (utilisé pour valider le Lot 1 avant que l'UI n'existe).
 if (import.meta.env.DEV) {
   window.killerDebug = { ...roomsData, getPlayerUid }
 }
+
+trackInputModality()
 
 const app = document.querySelector('#app')
 let cleanupCurrentScreen = null

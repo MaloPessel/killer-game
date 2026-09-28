@@ -4,10 +4,11 @@
 //
 // Comme test-lot5-starting-status.mjs, n'importe pas roomsRepository.firebase.js
 // (dépend de import.meta.env) : réplique ses chemins/écritures via le SDK.
-// Écrit au lot A, avant que refuseDeath n'existe : sa réplique ci-dessous
-// suit le mécanisme acté au plan (update() multi-chemin claims/{victim}: null
-// + players/{victim}/deathRefusalUsed: true, sans transaction) — à garder
-// alignée sur roomsRepository.firebase.js#refuseDeath si celui-ci évolue.
+// Écrit au lot A, avant que refuseDeath n'existe. Sa réplique ci-dessous est
+// alignée sur roomsRepository.firebase.js#refuseDeath : un seul update() de
+// 4 chemins (claim supprimé, deathRefusalUsed, refusedByUid et nouvelle
+// mission du tueur, tirée par le même missions.js#pickReplacementMissionId),
+// sans transaction. À garder alignée si refuseDeath évolue.
 //
 // Lectures de vérification : jamais un get() sur un client qui vient
 // d'écrire ou qui a un listener actif sur le chemin (cache local, voir
@@ -20,6 +21,7 @@
 import { initializeApp, deleteApp } from 'firebase/app'
 import { getAuth, signInAnonymously, updateCurrentUser } from 'firebase/auth'
 import { getDatabase, ref, runTransaction, get, set, update, onValue } from 'firebase/database'
+import { MISSIONS, pickReplacementMissionId, resolveRoomMissionPool } from './src/game/missions.js'
 
 const firebaseConfig = {
   apiKey: process.env.VITE_FIREBASE_API_KEY,
@@ -152,11 +154,17 @@ async function refuseDeath(victim, code, beforeWrite = async () => {}) {
   const claim = room.claims?.[victim.uid]
   if (!claim || claim.status !== 'pending') throw failure('NO_PENDING_CLAIM', 'precheck')
   if (room.players[victim.uid].deathRefusalUsed === true) throw failure('DEATH_REFUSAL_ALREADY_USED', 'precheck')
+  const newKillerMissionId = pickReplacementMissionId(resolveRoomMissionPool(room), {
+    currentMissionId: claim.missionId,
+    excludedAuthorUids: [claim.killerUid, victim.uid],
+  })
   await beforeWrite()
   try {
     await update(ref(victim.db), {
       [`rooms/${code}/claims/${victim.uid}`]: null,
       [`rooms/${code}/players/${victim.uid}/deathRefusalUsed`]: true,
+      [`private/${code}/${claim.killerUid}/refusedByUid`]: victim.uid,
+      [`private/${code}/${claim.killerUid}/missionId`]: newKillerMissionId,
     })
   } catch (err) {
     if (isDenied(err)) throw failure('NO_PENDING_CLAIM', 'server')
@@ -226,8 +234,12 @@ console.log('\n=== 1. Règles deathRefusalUsed et refus atomique ===')
   await expectWrite('V écrit deathRefusalUsed: false', 'denied', () =>
     set(ref(V.db, `rooms/${code}/players/${V.uid}/deathRefusalUsed`), false))
 
-  await expectWrite('V refuse (update atomique 2 chemins)', 'ok', () => refuseDeath(V, code))
+  await expectWrite('V refuse (update atomique 4 chemins)', 'ok', () => refuseDeath(V, code))
   {
+    const kPriv = await serverPrivate(K, code)
+    check('… K : nouvelle mission (≠ mission-K, pool fixe par repli), même cible, signal reçu',
+      kPriv?.missionId !== 'mission-K' && MISSIONS.some((m) => m.id === kPriv?.missionId) &&
+      kPriv?.targetUid === V.uid && kPriv?.refusedByUid === V.uid, `(mission=${kPriv?.missionId})`)
     const room = await serverRoom(code)
     check('… V toujours vivant', room.players[V.uid].alive === true)
     check('… deathRefusalUsed de V === true', room.players[V.uid].deathRefusalUsed === true)
@@ -316,6 +328,8 @@ for (let i = 1; i <= ROUNDS; i++) {
       && room.kills?.[V.uid]?.killerUid === K.uid
       && !room.claims?.[V.uid]
       && kPriv?.targetUid === Y.uid
+      && kPriv?.missionId === 'mission-V' // héritée de V, jamais remplacée par le refus perdant
+      && kPriv?.refusedByUid === undefined
       && loser.reason.code === 'NO_PENDING_CLAIM'
   } else if (refuseWon && !confirmWon) {
     orders.refuseFirst++
@@ -324,6 +338,8 @@ for (let i = 1; i <= ROUNDS; i++) {
       && !room.kills?.[V.uid]
       && !room.claims?.[V.uid]
       && kPriv?.targetUid === V.uid
+      && kPriv?.missionId !== 'mission-K' && MISSIONS.some((m) => m.id === kPriv?.missionId)
+      && kPriv?.refusedByUid === V.uid
       && loser.reason.code === 'NO_PENDING_CLAIM'
   }
   check(

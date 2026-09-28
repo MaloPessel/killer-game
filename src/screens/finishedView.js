@@ -29,7 +29,7 @@ export function renderFinishedView(container, { room, uid }) {
           ? `
             <div>
               <h2>Résumé de la partie</h2>
-              <ol id="kill-log-list">
+              <ol id="kill-log-list" role="list">
                 ${killEntries
                   .map(
                     (entry) => `

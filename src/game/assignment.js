@@ -1,4 +1,4 @@
-import { MISSIONS, pickRandomMissionId } from './missions.js'
+import { MISSIONS, pickRandomMissionId, poolExcludingAuthors } from './missions.js'
 
 function shuffle(array) {
   const result = array.slice()
@@ -7,18 +7,6 @@ function shuffle(array) {
     ;[result[i], result[j]] = [result[j], result[i]]
   }
   return result
-}
-
-// Une mission personnalisée ne doit jamais être assignée à son propre auteur
-// (il la connaît déjà, aucune surprise) ni à la cible de son auteur (l'auteur
-// la reconnaîtrait immédiatement en la recevant après le kill). Les missions
-// de la liste fixe n'ont pas d'`authorUid` et ne sont donc jamais concernées
-// par ce filtre. Si le filtre viderait le pool (petit groupe, peu de missions
-// personnalisées), on retombe sur le pool complet pour ce joueur précis
-// plutôt que de bloquer la partie.
-function poolExcludingAuthors(missionPool, excludedAuthorUids) {
-  const eligible = missionPool.filter((mission) => !excludedAuthorUids.includes(mission.authorUid))
-  return eligible.length > 0 ? eligible : missionPool
 }
 
 /**

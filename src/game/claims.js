@@ -82,8 +82,15 @@ export function applyKillConfirmation(room, victimUid) {
  * Transformation pure appliquée quand une victime refuse le kill déclaré
  * contre elle, avec son unique refus de la partie : le claim disparaît
  * (la victime reste vivante, le tueur doit re-déclarer s'il retente) et le
- * refus est marqué comme consommé. Rien d'autre ne bouge — ni `alive`, ni
- * cible/mission, ni `kills` : un refus n'est pas une élimination.
+ * refus est marqué comme consommé. Le tueur garde sa cible mais reçoit
+ * `newKillerMissionId` : un refus signifie souvent que la mission a été mal
+ * exécutée, on lui en donne une fraîche plutôt que de garder la « loupée ».
+ * Le tirage n'est PAS fait ici mais par l'appelant, via
+ * missions.js#pickReplacementMissionId — le même que celui de
+ * roomsRepository.firebase.js#refuseDeath, pour que seule la forme soit
+ * dupliquée, jamais le tirage. Il peut valoir l'ancienne mission quand le
+ * pool est épuisé. Rien d'autre ne bouge — ni `alive`, ni la mission de la
+ * victime, ni `kills` : un refus n'est pas une élimination.
  *
  * Suppression plutôt qu'un statut 'refused' laissé en place : `claims` est
  * une collection transitoire (applyKillConfirmation la consomme de la même
@@ -100,15 +107,22 @@ export function applyKillConfirmation(room, victimUid) {
  * réimplémente la même règle à la main contre les chemins RTDB — un
  * changement ici doit être reporté là-bas en parallèle.
  */
-export function applyDeathRefusal(room, victimUid) {
+export function applyDeathRefusal(room, victimUid, newKillerMissionId) {
   const { [victimUid]: refusedClaim, ...nextClaims } = room.claims
   const { killerUid } = refusedClaim
+  // Aucun repli : un appelant qui oublie la nouvelle mission doit échouer
+  // bruyamment, pas laisser silencieusement le tueur avec l'ancienne (ni
+  // l'effacer avec un undefined).
+  if (newKillerMissionId === undefined) {
+    throw new Error('applyDeathRefusal : newKillerMissionId manquant')
+  }
+  const killer = room.players[killerUid]
   return {
     ...room,
     players: {
       ...room.players,
       [victimUid]: { ...room.players[victimUid], deathRefusalUsed: true },
-      [killerUid]: { ...room.players[killerUid], refusedByUid: victimUid },
+      [killerUid]: { ...killer, refusedByUid: victimUid, missionId: newKillerMissionId },
     },
     claims: nextClaims,
   }

@@ -1,4 +1,6 @@
 import { startGame, addCustomMission, MIN_PLAYERS_TO_START, MAX_MISSION_TEXT_LENGTH } from '../data/index.js'
+import { errorMessageFor } from '../errors/errorMessages.js'
+import { setStatusAnnouncement } from './statusAnnouncer.js'
 
 // Mode de mission choisi par l'hôte, tenu en dehors du DOM. renderLobbyView
 // remplace tout le innerHTML à chaque mise à jour de room, y compris pour
@@ -17,11 +19,17 @@ export function resetSelectedMissionMode() {
   selectedMissionMode = 'fixed'
 }
 
+// Nombre de missions personnalisées du dernier rendu, relu par l'annonce
+// qui suit un ajout réussi (voir #add-mission-form). La closure du handler,
+// elle, ne connaît que la room de son propre rendu, antérieur à l'ajout.
+let latestCustomMissionCount = 0
+
 export function renderLobbyView(container, { room, uid }) {
   const isHost = uid === room.hostUid
   const playerEntries = Object.entries(room.players)
   const canStart = isHost && playerEntries.length >= MIN_PLAYERS_TO_START
   const customMissionCount = Object.keys(room.customMissions ?? {}).length
+  latestCustomMissionCount = customMissionCount
 
   container.innerHTML = `
     <section id="lobby">
@@ -30,11 +38,11 @@ export function renderLobbyView(container, { room, uid }) {
         Code à partager
         <span class="room-code-tag room-code-tag--display">
           <span class="hole" aria-hidden="true"></span>
-          <span class="room-code">${room.code}</span>
+          <span class="room-code"><span aria-hidden="true">${room.code}</span><span class="visually-hidden">${spellOut(room.code)}</span></span>
         </span>
       </p>
 
-      <ul id="player-list">
+      <ul id="player-list" role="list">
         ${playerEntries
           .map(
             ([playerUid, player]) => `
@@ -72,9 +80,10 @@ export function renderLobbyView(container, { room, uid }) {
                     Liste fixe uniquement
                   </label>
                   <label>
-                    <input type="radio" name="missionMode" value="custom" ${customMissionCount === 0 ? 'disabled' : ''} ${selectedMissionMode === 'custom' ? 'checked' : ''} />
+                    <input type="radio" name="missionMode" value="custom" ${customMissionCount === 0 ? 'disabled aria-describedby="custom-mode-hint"' : ''} ${selectedMissionMode === 'custom' ? 'checked' : ''} />
                     Missions personnalisées uniquement
                   </label>
+                  ${customMissionCount === 0 ? '<p id="custom-mode-hint" class="field-hint">Ajoute au moins une mission personnalisée pour choisir ce mode.</p>' : ''}
                   <label>
                     <input type="radio" name="missionMode" value="both" ${selectedMissionMode === 'both' ? 'checked' : ''} />
                     Les deux combinées
@@ -108,8 +117,21 @@ export function renderLobbyView(container, { room, uid }) {
       // potentiellement détachée par ce re-rendu.
       const currentInput = container.querySelector('#mission-text')
       if (currentInput) currentInput.value = ''
+      // Retour pour les lecteurs d'écran, seulement après un ajout de CE
+      // joueur : le compteur visible change aussi quand un autre joueur
+      // ajoute une mission, ce qui ne mérite pas d'annonce. Le total est
+      // inclus pour que deux ajouts successifs donnent deux textes
+      // différents : setStatusAnnouncement ne ré-annonce pas un texte
+      // identique. Il vient du dernier rendu, qui contient déjà cette
+      // mission (le SDK applique l'écriture localement avant l'accusé du
+      // serveur). Pas d'annonce si l'écran a déjà quitté le lobby (partie
+      // démarrée entre-temps) : gameView.js vient de vider la région, un
+      // texte de lobby n'a rien à y faire.
+      if (container.querySelector('#lobby')) {
+        setStatusAnnouncement(`Mission ajoutée, ${latestCustomMissionCount} au total.`)
+      }
     } catch (err) {
-      errorEl.textContent = err.message
+      errorEl.textContent = errorMessageFor(err)
       submitBtn.disabled = false
     }
   })
@@ -131,11 +153,18 @@ export function renderLobbyView(container, { room, uid }) {
       try {
         await startGame({ uid, code: room.code, missionMode: selectedMissionMode })
       } catch (err) {
-        errorEl.textContent = err.message
+        errorEl.textContent = errorMessageFor(err)
         submitBtn.disabled = false
       }
     })
   }
+}
+
+// Le code de room épelé pour les lecteurs d'écran (« A B C D »), qui lisent
+// sinon « ABCD » comme un mot. La version visible porte aria-hidden, plutôt
+// qu'un aria-label sur le span, mal pris en charge sur un élément générique.
+function spellOut(code) {
+  return code.split('').join(' ')
 }
 
 function missionCountLabel(count) {

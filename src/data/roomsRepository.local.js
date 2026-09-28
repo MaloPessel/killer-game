@@ -1,7 +1,7 @@
 import { readJSON, writeJSON, subscribe } from './localTransport.js'
 import { buildInitialAssignments } from '../game/assignment.js'
 import { applyKillConfirmation, applyDeathRefusal } from '../game/claims.js'
-import { resolveMissionPool } from '../game/missions.js'
+import { resolveMissionPool, resolveRoomMissionPool, pickReplacementMissionId } from '../game/missions.js'
 import { getPlayerUid } from '../identity/identity.js'
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' // sans 0/O/1/I
@@ -155,6 +155,9 @@ export async function startGame({ uid, code, missionMode = 'fixed' }) {
 
   room.status = 'playing'
   room.startedAt = Date.now()
+  // Persisté pour que refuseDeath retrouve le pool de la partie
+  // (missions.js#resolveRoomMissionPool), comme côté Firebase.
+  room.missionMode = missionMode
 
   writeRoom(room)
 }
@@ -216,7 +219,15 @@ export async function refuseDeath({ code, victimUid }) {
     throw failure('DEATH_REFUSAL_ALREADY_USED', 'Tu as déjà utilisé ton unique refus.')
   }
 
-  writeRoom(applyDeathRefusal(room, victimUid))
+  // Même tirage que roomsRepository.firebase.js#refuseDeath : le tueur garde
+  // sa cible (victimUid) et reçoit une mission différente de claim.missionId
+  // quand le pool le permet.
+  const newKillerMissionId = pickReplacementMissionId(resolveRoomMissionPool(room, claim.missionId), {
+    currentMissionId: claim.missionId,
+    excludedAuthorUids: [claim.killerUid, victimUid],
+  })
+
+  writeRoom(applyDeathRefusal(room, victimUid, newKillerMissionId))
 }
 
 export async function cancelKill({ code, killerUid }) {

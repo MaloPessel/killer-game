@@ -28,6 +28,10 @@ export function focusScreen(container, preferredSelector) {
  * en fin de texte, y compris en pleine frappe au milieu d'un mot.
  */
 export function restoreFocus(container, focused) {
+  if (focused?.heading) {
+    container.querySelector('h1')?.focus()
+    return
+  }
   if (!focused?.id) return
   const target = container.querySelector(`#${CSS.escape(focused.id)}`)
   if (!target) return
@@ -44,9 +48,19 @@ export function restoreFocus(container, focused) {
  * Capture l'id (et, s'il en a une, la valeur + la position du curseur) de
  * l'élément actuellement focus s'il est dans le conteneur, à appeler juste
  * avant de remplacer le DOM.
+ *
+ * Le h1 de l'écran n'a pas d'id : il est capturé par un marqueur
+ * (`{ heading: true }`) plutôt que par id, et restoreFocus remet le focus
+ * sur le h1 du nouveau rendu. Sans ça, le focus posé sur le h1 par
+ * focusScreen (changement d'état, fermeture d'une boîte) retombait sur
+ * document.body à la première mise à jour sans rapport. Marqueur seulement
+ * si le h1 avait le focus : restoreFocus ne le prend jamais de lui-même.
  */
 export function captureFocusedId(container) {
   const focused = document.activeElement
+  if (focused && focused.tagName === 'H1' && container.contains(focused)) {
+    return { heading: true }
+  }
   if (focused && focused.id && container.contains(focused)) {
     return {
       id: focused.id,

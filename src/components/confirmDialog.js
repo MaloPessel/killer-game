@@ -1,3 +1,5 @@
+import { errorMessageFor } from '../errors/errorMessages.js'
+
 let refs = null
 let sessionId = 0
 // Clé passée par l'appelant de la boîte actuellement ouverte (voir
@@ -145,7 +147,7 @@ export function openConfirmDialog({ title, message, confirmLabel, cancelLabel, o
         dialog.close()
       } catch (err) {
         if (mySession !== sessionId) return
-        errorEl.textContent = err.message
+        errorEl.textContent = errorMessageFor(err)
         confirmBtn.disabled = false
         cancelBtn.disabled = false
       }

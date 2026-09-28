@@ -1,23 +1,17 @@
 import { getPlayerUid } from '../identity/identity.js'
 import { createRoom, joinRoom, MAX_PSEUDO_LENGTH } from '../data/index.js'
 import { navigate } from '../router.js'
+import { errorMessageFor } from '../errors/errorMessages.js'
 
-// Messages affichés par code d'erreur plutôt que err.message brut : les
-// erreurs de la couche de données sont déjà en français, mais un échec de
-// signInAnonymously (hors ligne, quota...) ou du SDK remonterait un message
-// technique en anglais (« Firebase: Error (auth/network-request-failed). »).
-const ERROR_MESSAGES = {
+// Reformulations propres à l'accueil, pour un joueur qui tape un pseudo ou
+// un code, prioritaires sur le message de la couche de données. Les erreurs
+// du SDK (échec de signInAnonymously hors ligne, etc.) sont traduites par
+// errorMessageFor lui-même (voir errors/errorMessages.js).
+const HOME_ERROR_MESSAGES = {
   PSEUDO_REQUIRED: 'Choisis un pseudo pour jouer.',
   PSEUDO_TOO_LONG: `Ton pseudo ne peut pas dépasser ${MAX_PSEUDO_LENGTH} caractères.`,
   ROOM_NOT_FOUND: 'Aucune partie avec ce code. Vérifie-le auprès de la personne qui l’a créée.',
   ROOM_ALREADY_STARTED: 'Cette partie a déjà commencé, tu ne peux plus la rejoindre.',
-  'auth/network-request-failed': 'Connexion impossible. Vérifie ta connexion internet, puis réessaie.',
-}
-
-const FALLBACK_ERROR_MESSAGE = 'Quelque chose s’est mal passé. Vérifie ta connexion, puis réessaie.'
-
-function errorMessageFor(err) {
-  return ERROR_MESSAGES[err?.code] ?? FALLBACK_ERROR_MESSAGE
 }
 
 export function renderHomeScreen(container) {
@@ -74,8 +68,7 @@ export function renderHomeScreen(container) {
       const { code } = await createRoom({ uid, pseudo })
       navigate(`/room/${code}`)
     } catch (err) {
-      console.error(err)
-      errorEl.textContent = errorMessageFor(err)
+      errorEl.textContent = errorMessageFor(err, HOME_ERROR_MESSAGES)
       submitBtn.disabled = false
     }
   })
@@ -94,8 +87,7 @@ export function renderHomeScreen(container) {
       await joinRoom({ uid, pseudo, code })
       navigate(`/room/${code}`)
     } catch (err) {
-      console.error(err)
-      errorEl.textContent = errorMessageFor(err)
+      errorEl.textContent = errorMessageFor(err, HOME_ERROR_MESSAGES)
       submitBtn.disabled = false
     }
   })

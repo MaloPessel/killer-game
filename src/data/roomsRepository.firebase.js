@@ -2,7 +2,7 @@ import { ref, runTransaction, get, onValue, set, update, serverTimestamp } from 
 import { db } from '../firebase/app.js'
 import { getPlayerUid } from '../identity/identity.js'
 import { buildInitialAssignments } from '../game/assignment.js'
-import { resolveMissionPool } from '../game/missions.js'
+import { resolveMissionPool, resolveRoomMissionPool, pickReplacementMissionId } from '../game/missions.js'
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' // sans 0/O/1/I
 export const MIN_PLAYERS_TO_START = 3
@@ -296,9 +296,17 @@ export async function startGame({ uid, code, missionMode = 'fixed' }) {
   // client ne peut donc jamais observer `status === 'playing'` sans que les
   // assignations privées existent déjà — ce qui évite aussi, en prime, tout
   // affichage transitoire de mission "undefined" au lancement de la partie.
+  //
+  // `missionMode` part dans ce même update() : refuseDeath en a besoin pour
+  // retrouver le pool de la partie (missions.js#resolveRoomMissionPool). Sa
+  // règle exige `status === 'starting'` via root.child(), c'est-à-dire l'état
+  // d'avant cette écriture — exactement celui de la phase 2. Une room lancée
+  // avant l'existence de ce champ n'en a pas, et c'est accepté : le pool
+  // retombe alors sur un repli dérivé des missions personnalisées.
   const updates = {
     [`rooms/${code}/startedAt`]: Date.now(),
     [`rooms/${code}/status`]: 'playing',
+    [`rooms/${code}/missionMode`]: missionMode,
   }
   for (const [playerUid, assignment] of Object.entries(assignments)) {
     updates[`private/${code}/${playerUid}/targetUid`] = assignment.targetUid
@@ -483,6 +491,27 @@ export async function refuseDeath({ code, victimUid }) {
     throw failure('DEATH_REFUSAL_ALREADY_USED', 'Tu as déjà utilisé ton unique refus.')
   }
 
+  // Le tueur garde sa cible mais reçoit une mission fraîche : le refus
+  // signifie souvent que la mission a été mal exécutée. Même tirage que la
+  // version locale (missions.js#pickReplacementMissionId), jamais dupliqué.
+  // Pas besoin de lire le private/ du tueur (illisible pour la victime de
+  // toute façon) : sa cible est forcément victimUid (la règle claims l'exige
+  // à la déclaration) et sa mission actuelle est claim.missionId, copiée de
+  // son private/ par declareKill au moment de déclarer. Ce n'est pas un
+  // invariant de construction : sa mission peut changer sans que sa cible
+  // change (un refus précédent, justement). Ça tient parce que declareKill
+  // lit le private/ du tueur au moment même de déclarer, donc après tout
+  // retirage antérieur. Vérifié en live sur une redéclaration synchrone dès
+  // la disparition du claim : le client du tueur reçoit la suppression du
+  // claim (rooms/) environ 0,2 ms avant la nouvelle mission (private/), mais
+  // le get() asynchrone de declareKill ne résout qu'après, et le claim porte
+  // toujours la nouvelle mission (10/10). Peut valoir l'ancienne mission si
+  // le pool est épuisé : le refus n'échoue jamais faute de missions.
+  const newKillerMissionId = pickReplacementMissionId(resolveRoomMissionPool(room, claim.missionId), {
+    currentMissionId: claim.missionId,
+    excludedAuthorUids: [claim.killerUid, victimUid],
+  })
+
   // Même logique qu'applyDeathRefusal (game/claims.js), portée sur les
   // chemins RTDB. Pas de transaction, contrairement à confirmKill : un seul
   // update() multi-chemin suffit à rendre le refus exclusif, parce que la
@@ -508,11 +537,20 @@ export async function refuseDeath({ code, victimUid }) {
   // peut pas être forgé seul sans dépenser le vrai refus. En prime, si le
   // claim a changé de tueur entre la lecture ci-dessus et ce commit, le
   // killerUid écrit ici ne correspond plus et tout l'update est rejeté.
+  //
+  // La nouvelle mission du tueur part dans ce même update(). Aucune règle ne
+  // lit private/*/missionId, donc rien n'impose l'ordre, mais le regroupement
+  // donne l'atomicité : un refus rejeté (claim disparu, tueur changé) ne
+  // touche jamais la mission, et un refus accepté la change toujours. La
+  // règle private/$uid (écriture ouverte aux membres de la room) l'autorise
+  // déjà. Contrepartie assumée, voir NOTES.md : c'est le client de la
+  // victime qui tire la mission que le tueur utilisera contre elle.
   try {
     await update(ref(db), {
       [`rooms/${code}/claims/${victimUid}`]: null,
       [`rooms/${code}/players/${victimUid}/deathRefusalUsed`]: true,
       [`private/${code}/${claim.killerUid}/refusedByUid`]: victimUid,
+      [`private/${code}/${claim.killerUid}/missionId`]: newKillerMissionId,
     })
   } catch (err) {
     // Les pré-checks ci-dessus lisent un instantané qui peut être dépassé au

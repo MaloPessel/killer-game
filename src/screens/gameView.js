@@ -3,6 +3,7 @@ import { resolveMissionText } from '../game/missions.js'
 import { openConfirmDialog, closeConfirmDialog } from '../components/confirmDialog.js'
 import { focusScreen } from './screenFocus.js'
 import { setStatusAnnouncement } from './statusAnnouncer.js'
+import { errorMessageFor } from '../errors/errorMessages.js'
 
 // Au-delà de ce délai, on traite une confirmation de kill comme bloquée
 // plutôt que d'attendre indéfiniment : confirmDialog.js bloque volontairement
@@ -139,11 +140,23 @@ export function renderGameView(container, { room, uid }) {
   // re-rendus. Le même texte réécrit ne ré-annonce rien ; une chaîne vide
   // quand l'avis n'est pas affiché permet de le ré-annoncer s'il revient
   // (annulation d'une redéclaration, voir refusedByMyTarget).
+  //
+  // Formulation neutre sur la mission (« peut-être changé ») : refuseDeath
+  // donne au tueur une nouvelle mission, sauf quand le pool est épuisé (mode
+  // 'custom' avec une seule mission), et l'avis, dérivé de refusedByUid
+  // seul, ne sait pas lequel des deux cas s'est produit.
   setStatusAnnouncement(
     refusedByMyTarget
-      ? `${target?.pseudo ?? 'Ta cible'} a refusé ton kill et a utilisé son unique refus : ta prochaine tentative ne pourra plus être refusée.`
+      ? `${target?.pseudo ?? 'Ta cible'} a refusé ton kill : son unique refus est consommé. Ta mission a peut-être changé, vérifie-la avant de retenter. Ta prochaine tentative ne pourra plus être refusée.`
       : ''
   )
+
+  // Une seule action ruban à l'écran (One Ribbon Rule, DESIGN.md) : tant
+  // que le bandeau d'accusation est affiché, c'est sa confirmation qui la
+  // porte, et la déclaration passe en secondaire. Elle redevient ruban dès
+  // que le bandeau disparaît. Handler et focus ciblent le bouton par son
+  // id, jamais par sa classe.
+  const declareIsSecondary = claimOnMe?.status === 'pending'
 
   container.innerHTML = `
     <section id="game">
@@ -175,7 +188,7 @@ export function renderGameView(container, { room, uid }) {
 
       ${
         refusedByMyTarget
-          ? `<p id="refusal-notice"><strong>${escapeHtml(target?.pseudo ?? 'Ta cible')}</strong> a refusé ton kill et a utilisé son unique refus : ta prochaine tentative ne pourra plus être refusée.</p>`
+          ? `<p id="refusal-notice"><strong>${escapeHtml(target?.pseudo ?? 'Ta cible')}</strong> a refusé ton kill : son unique refus est consommé. Ta mission a peut-être changé, vérifie-la avant de retenter. Ta prochaine tentative ne pourra plus être refusée.</p>`
           : ''
       }
 
@@ -191,7 +204,7 @@ export function renderGameView(container, { room, uid }) {
                 </div>
               </div>
             `
-            : `<button id="declare-kill-btn">J'ai éliminé ma cible</button>`
+            : `<button id="declare-kill-btn"${declareIsSecondary ? ' class="button-secondary"' : ''}>J'ai éliminé ma cible</button>`
       }
 
       <p id="game-error" role="alert"></p>
@@ -206,7 +219,7 @@ export function renderGameView(container, { room, uid }) {
       try {
         await declareKill({ code: room.code, killerUid: uid })
       } catch (err) {
-        errorEl.textContent = err.message
+        errorEl.textContent = errorMessageFor(err)
         declareBtn.disabled = false
       }
     })
@@ -257,7 +270,7 @@ export function renderGameView(container, { room, uid }) {
               // Absent si l'écran est déjà passé en 'dead' : rien à signaler
               // dans ce cas, l'élimination a bien eu lieu.
               const errorEl = container.querySelector('#game-error')
-              if (errorEl) errorEl.textContent = `Ton élimination n'a pas pu être enregistrée : ${err.message}`
+              if (errorEl) errorEl.textContent = `Ton élimination n'a pas pu être enregistrée : ${errorMessageFor(err)}`
             })
           }
           return withTimeout(realCall, CONFIRM_KILL_TIMEOUT_MS, CONFIRM_KILL_TIMEOUT_MESSAGE)
@@ -300,7 +313,7 @@ export function renderGameView(container, { room, uid }) {
       await openConfirmDialog({
         key: CLAIM_ON_ME_DIALOG,
         title: 'Refuser ta mort ?',
-        message: `Tu ne peux refuser qu'une seule fois dans toute la partie. ${killerPseudo} devra retenter son coup.`,
+        message: `Tu ne peux refuser qu'une seule fois dans toute la partie. ${killerPseudo} devra retenter son coup, et recevra une nouvelle mission si une autre est disponible.`,
         confirmLabel: 'Refuser ma mort',
         cancelLabel: 'Annuler',
         onConfirm: () => {
@@ -310,7 +323,7 @@ export function renderGameView(container, { room, uid }) {
               realCall = null
               if (!dialogClosed) return // encore ouverte : la boîte affiche elle-même l'erreur
               const errorEl = container.querySelector('#game-error')
-              if (errorEl) errorEl.textContent = `Ton refus n'a pas pu être enregistré : ${err.message}`
+              if (errorEl) errorEl.textContent = `Ton refus n'a pas pu être enregistré : ${errorMessageFor(err)}`
             })
           }
           return withTimeout(realCall, REFUSE_DEATH_TIMEOUT_MS, REFUSE_DEATH_TIMEOUT_MESSAGE)
@@ -351,7 +364,7 @@ export function renderGameView(container, { room, uid }) {
               realCall = null
               if (!dialogClosed) return // encore ouverte : la boîte affiche elle-même l'erreur
               const errorEl = container.querySelector('#game-error')
-              if (errorEl) errorEl.textContent = `Ton annulation n'a pas pu être enregistrée : ${err.message}`
+              if (errorEl) errorEl.textContent = `Ton annulation n'a pas pu être enregistrée : ${errorMessageFor(err)}`
             })
           }
           return withTimeout(realCall, CANCEL_KILL_TIMEOUT_MS, CANCEL_KILL_TIMEOUT_MESSAGE)

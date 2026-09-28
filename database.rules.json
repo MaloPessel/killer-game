@@ -4,7 +4,7 @@
       "$code": {
         ".read": "auth != null",
         ".write": "auth != null && !data.exists()",
-        ".validate": "(!data.exists() && newData.hasChildren(['code','hostUid','status','createdAt','players']) && newData.child('code').val() === $code && newData.child('hostUid').val() === auth.uid && newData.child('status').val() === 'lobby' && newData.child('winnerUid').val() === null && newData.child('startedAt').val() === null && newData.child('players').hasChild(auth.uid) && newData.child('claims').val() === null && newData.child('customMissions').val() === null) || data.exists()",
+        ".validate": "(!data.exists() && newData.hasChildren(['code','hostUid','status','createdAt','players']) && newData.child('code').val() === $code && newData.child('hostUid').val() === auth.uid && newData.child('status').val() === 'lobby' && newData.child('winnerUid').val() === null && newData.child('startedAt').val() === null && newData.child('missionMode').val() === null && newData.child('players').hasChild(auth.uid) && newData.child('claims').val() === null && newData.child('customMissions').val() === null) || data.exists()",
 
         "code": {
           ".validate": "newData.isString() && newData.val() === $code"
@@ -26,6 +26,11 @@
         "winnerUid": {
           ".write": "auth != null",
           ".validate": "newData.val() === null || ( newData.isString() && root.child('rooms/'+$code+'/players/'+newData.val()).exists() )"
+        },
+
+        "missionMode": {
+          ".write": "!data.exists() && root.child('rooms/'+$code+'/hostUid').val() === auth.uid && root.child('rooms/'+$code+'/status').val() === 'starting'",
+          ".validate": "newData.val() === 'fixed' || newData.val() === 'custom' || newData.val() === 'both'"
         },
 
         "startedAt": {
