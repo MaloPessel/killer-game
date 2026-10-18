@@ -1,7 +1,7 @@
 import { getPlayerUid } from '../identity/identity.js'
 import { subscribeToRoom } from '../data/index.js'
 import { deriveViewState } from '../game/deriveViewState.js'
-import { renderLobbyView, resetLobbyState } from './lobbyView.js'
+import { renderLobbyView, resetLobbyState, isLeavingRoom } from './lobbyView.js'
 import { renderGameView, resetGameViewState } from './gameView.js'
 import { renderDeadView } from './deadView.js'
 import { renderFinishedView } from './finishedView.js'
@@ -9,6 +9,7 @@ import { focusScreen, restoreFocus, captureFocusedId } from './screenFocus.js'
 import { closeConfirmDialog } from '../components/confirmDialog.js'
 import { setStatusAnnouncement } from './statusAnnouncer.js'
 import { syncDocumentTitle } from './documentTitle.js'
+import { navigate } from '../router.js'
 
 // Élément à focus en priorité quand la vue *change* pour arriver dans cet
 // état (sinon on retombe sur le h1 de l'écran). Uniquement pour les états
@@ -16,6 +17,17 @@ import { syncDocumentTitle } from './documentTitle.js'
 const FOCUS_TARGET_BY_STATE = {
   'awaiting-confirmation': '#confirm-kill-btn',
   'not-found': '#room-not-found',
+}
+
+// Écran qui ouvre les boîtes de confirmation, par état. Une boîte reste
+// ouverte tant que l'écran qui l'a ouverte reste affiché, même si l'état
+// change à l'intérieur de cet écran (playing <-> awaiting-confirmation :
+// gameView ferme lui-même ses boîtes devenues sans objet). Elle est fermée
+// dès qu'on change d'écran, ou sur un écran qui n'en ouvre aucune.
+const DIALOG_OWNER_BY_STATE = {
+  lobby: 'lobby',
+  playing: 'game',
+  'awaiting-confirmation': 'game',
 }
 
 /**
@@ -49,9 +61,27 @@ export function renderRoomScreen(container, code) {
     getPlayerUid()
       .then((uid) => {
         if (cancelled) return
-        unsubscribe = subscribeToRoom(code, (room) => {
-          previousState = renderForState(container, room, uid, code, previousState)
-        })
+        unsubscribe = subscribeToRoom(
+          code,
+          (room) => {
+            previousState = renderForState(container, room, uid, code, previousState)
+          },
+          () => {
+            // Lecture refusée : ce joueur n'est pas (ou plus) membre. Le
+            // listener est déjà annulé par le SDK ; on coupe aussi celui de
+            // private/ pour ne rien laisser tourner.
+            if (cancelled) return
+            if (unsubscribe) unsubscribe()
+            unsubscribe = null
+            if (isLeavingRoom()) {
+              navigate('/')
+              return
+            }
+            const wasInRoom = previousState !== null && previousState !== 'not-found'
+            previousState = 'unavailable'
+            renderAccessLost(container, code, { wasInRoom })
+          },
+        )
       })
       .catch((err) => {
         // Sans ce .catch, un signInAnonymously en échec (hors ligne, quota,
@@ -70,6 +100,28 @@ export function renderRoomScreen(container, code) {
     cancelled = true
     if (unsubscribe) unsubscribe()
   }
+}
+
+// Un non-membre ne peut rien lire de la room : code faux, partie déjà
+// lancée et room qui ne le concerne pas donnent le même écran. Si le joueur
+// était dans la room juste avant, il en est sorti pendant le lobby : retiré
+// par l'hôte, ou parti depuis un autre onglet (tous les onglets d'un
+// navigateur partagent la même identité). Le message ne tranche pas. Une
+// room purgée, elle, arrive en null, pas en refus.
+function renderAccessLost(container, code, { wasInRoom }) {
+  closeConfirmDialog()
+  setStatusAnnouncement('')
+  const message = wasInRoom
+    ? 'Tu ne fais plus partie de cette partie\u00a0: tu l’as quittée, ou l’hôte t’a retiré du lobby.'
+    : `Code invalide ou partie déjà lancée (${escapeHtml(code)}).`
+  container.innerHTML = `
+    <section>
+      <p id="room-unavailable" role="alert" tabindex="-1">${message}</p>
+      <a href="#/" class="cta-link">Retour à l’accueil</a>
+    </section>
+  `
+  syncDocumentTitle(container, wasInRoom ? 'Hors de la partie' : 'Partie inaccessible')
+  focusScreen(container, '#room-unavailable')
 }
 
 function renderIdentityError(container, err, onRetry) {
@@ -104,10 +156,11 @@ function renderForState(container, room, uid, code, previousState) {
   const stateChanged = state !== previousState
   const focused = stateChanged ? null : captureFocusedId(container)
 
-  // Toutes les boîtes de confirmation sont ouvertes depuis gameView, et
-  // gameView les ferme lui-même quand leur claim disparaît. Mais s'il n'est
-  // plus rendu du tout (écran de mort, de fin), cette fermeture n'a jamais
-  // lieu : c'est le cas quand la disparition du claim et le changement
+  // Les boîtes de confirmation sont ouvertes depuis gameView ou lobbyView,
+  // qui les ferment eux-mêmes quand leur objet disparaît (claim retiré,
+  // joueur parti). Mais si l'écran qui l'a ouverte n'est plus rendu du tout
+  // (écran de mort, de fin, ou partie lancée sous une boîte du lobby), cette
+  // fermeture n'a jamais lieu : c'est le cas quand la disparition du claim et le changement
   // d'écran arrivent dans un même événement (reconnexion après une coupure,
   // mort confirmée depuis un autre onglet). Vérifié en live : sans ceci, la
   // boîte reste ouverte, modale, par-dessus l'écran suivant. Fermée AVANT le
@@ -115,8 +168,11 @@ function renderForState(container, room, uid, code, previousState) {
   // la modale. No-op si rien n'est ouvert. Même raison pour la région live
   // de l'avis de refus (statusAnnouncer.js) : seul gameView la tient à jour,
   // elle garderait sinon un texte périmé, lisible au lecteur d'écran.
-  if (state !== 'playing' && state !== 'awaiting-confirmation') {
+  const dialogOwner = DIALOG_OWNER_BY_STATE[state]
+  if (!dialogOwner || dialogOwner !== DIALOG_OWNER_BY_STATE[previousState]) {
     closeConfirmDialog()
+  }
+  if (state !== 'playing' && state !== 'awaiting-confirmation') {
     setStatusAnnouncement('')
   }
 

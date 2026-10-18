@@ -3,11 +3,21 @@ import { buildInitialAssignments } from '../game/assignment.js'
 import { applyKillConfirmation, applyDeathRefusal, findPendingClaimByKiller } from '../game/claims.js'
 import { resolveMissionPool, resolveRoomMissionPool, pickReplacementMissionId } from '../game/missions.js'
 import { getPlayerUid } from '../identity/identity.js'
+import {
+  generateRoomCode,
+  isValidRoomCode,
+  customMissionId,
+  nextFreeCustomMissionIndex,
+  customMissionIdsByAuthor,
+  MAX_PLAYERS,
+  MAX_CUSTOM_MISSIONS_PER_PLAYER,
+  ROOM_CREATION_COOLDOWN_MS,
+} from '../game/lobby.js'
 
-const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' // sans 0/O/1/I
 export const MIN_PLAYERS_TO_START = 3
 export const MAX_MISSION_TEXT_LENGTH = 200
 export const MAX_PSEUDO_LENGTH = 40
+export { MAX_PLAYERS, MAX_CUSTOM_MISSIONS_PER_PLAYER }
 
 function roomKey(code) {
   return `killer:rooms:${code}`
@@ -19,16 +29,14 @@ function failure(code, message) {
   return error
 }
 
-function generateRoomCode() {
-  let code = ''
-  for (let i = 0; i < 4; i++) {
-    code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)]
-  }
-  return code
+function lastRoomKey(uid) {
+  return `killer:users:${uid}:lastRoomAt`
 }
 
-function generateMissionId() {
-  return `custom-${crypto.randomUUID()}`
+// Mêmes codes d'erreur et mêmes messages que la version Firebase, dont les
+// règles imposent ces limites côté serveur ; ici, de simples vérifications.
+function roomUnavailable() {
+  return failure('ROOM_UNAVAILABLE', 'Code invalide ou partie déjà lancée.')
 }
 
 function assertValidPseudo(pseudo) {
@@ -63,6 +71,15 @@ async function assertActingAsCurrentPlayer(claimedUid) {
 
 export async function createRoom({ uid, pseudo }) {
   assertValidPseudo(pseudo)
+  const lastRoomAt = readJSON(lastRoomKey(uid))
+  const remainingMs = (lastRoomAt ?? -Infinity) + ROOM_CREATION_COOLDOWN_MS - Date.now()
+  if (remainingMs > 0) {
+    throw failure(
+      'ROOM_CREATION_TOO_SOON',
+      `Tu viens de créer une partie. Attends encore ${Math.ceil(remainingMs / 1000)}\u00a0s avant d’en créer une autre.`,
+    )
+  }
+
   let code = generateRoomCode()
   while (readRoom(code)) {
     code = generateRoomCode()
@@ -75,6 +92,7 @@ export async function createRoom({ uid, pseudo }) {
     winnerUid: null,
     createdAt: Date.now(),
     startedAt: null,
+    playerCount: 1,
     players: {
       [uid]: { pseudo, alive: true, targetUid: null, missionId: null, joinedAt: Date.now() },
     },
@@ -84,31 +102,60 @@ export async function createRoom({ uid, pseudo }) {
   }
 
   writeRoom(room)
+  writeJSON(lastRoomKey(uid), Date.now())
   return { code }
 }
 
 export async function joinRoom({ uid, pseudo, code }) {
   assertValidPseudo(pseudo)
+  if (!isValidRoomCode(code)) throw roomUnavailable()
+  const room = readRoom(code)
+  if (room?.players[uid]) return { code }
+  if (!room || room.status !== 'lobby') throw roomUnavailable()
+  if (Object.keys(room.players).length >= MAX_PLAYERS) {
+    throw failure('ROOM_FULL', `La partie est complète (${MAX_PLAYERS}\u00a0joueurs maximum).`)
+  }
+
+  room.players[uid] = { pseudo, alive: true, targetUid: null, missionId: null, joinedAt: Date.now() }
+  room.playerCount = Object.keys(room.players).length
+  writeRoom(room)
+  return { code }
+}
+
+function removePlayerFromLobby(room, playerUid) {
+  if (room.status !== 'lobby') throw failure('ROOM_NOT_IN_LOBBY', 'La partie n’est plus en lobby.')
+  if (!room.players[playerUid]) return
+  for (const missionId of customMissionIdsByAuthor(room.customMissions, playerUid)) {
+    delete room.customMissions[missionId]
+  }
+  delete room.players[playerUid]
+  room.playerCount = Object.keys(room.players).length
+  writeRoom(room)
+}
+
+export async function leaveRoom({ uid, code }) {
+  const room = readRoom(code)
+  if (!room) return
+  if (room.hostUid === uid) {
+    throw failure('HOST_CANNOT_LEAVE', 'L’hôte ne peut pas quitter sa propre partie.')
+  }
+  removePlayerFromLobby(room, uid)
+}
+
+export async function kickPlayer({ uid, code, playerUid }) {
   const room = readRoom(code)
   if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
-
-  const alreadyJoined = Boolean(room.players[uid])
-  if (!alreadyJoined && room.status !== 'lobby') {
-    throw failure('ROOM_ALREADY_STARTED', 'La partie a déjà commencé.')
-  }
-
-  if (!alreadyJoined) {
-    room.players[uid] = { pseudo, alive: true, targetUid: null, missionId: null, joinedAt: Date.now() }
-    writeRoom(room)
-  }
-
-  return { code }
+  if (room.hostUid !== uid) throw failure('NOT_HOST', 'Seul l’hôte peut retirer un joueur.')
+  if (playerUid === uid) throw failure('HOST_CANNOT_LEAVE', 'L’hôte ne peut pas quitter sa propre partie.')
+  removePlayerFromLobby(room, playerUid)
 }
 
 export async function getRoom(code) {
   return readRoom(code)
 }
 
+// Le troisième argument de la version Firebase (`onError`, refus de
+// lecture) est ignoré : pas de règles de lecture en local.
 export function subscribeToRoom(code, callback) {
   return subscribe(roomKey(code), callback)
 }
@@ -125,10 +172,27 @@ export async function addCustomMission({ uid, code, text }) {
     throw failure('MISSION_TEXT_TOO_LONG', `Le texte de la mission ne peut pas dépasser ${MAX_MISSION_TEXT_LENGTH} caractères.`)
   }
 
-  const missionId = generateMissionId()
   room.customMissions = room.customMissions ?? {}
+  const index = nextFreeCustomMissionIndex(room.customMissions, uid)
+  if (index === null) {
+    throw failure('TOO_MANY_MISSIONS', `Tu as déjà proposé ${MAX_CUSTOM_MISSIONS_PER_PLAYER}\u00a0missions, le maximum.`)
+  }
+  const missionId = customMissionId(uid, index)
   room.customMissions[missionId] = { id: missionId, text: trimmed, authorUid: uid, createdAt: Date.now() }
 
+  writeRoom(room)
+}
+
+export async function deleteCustomMission({ uid, code, missionId }) {
+  const room = readRoom(code)
+  if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
+  if (room.status !== 'lobby') throw failure('ROOM_NOT_IN_LOBBY', 'La partie n’est plus en lobby.')
+  const mission = room.customMissions?.[missionId]
+  if (!mission) return
+  if (room.hostUid !== uid && mission.authorUid !== uid) {
+    throw failure('NOT_HOST', 'Seul l’hôte peut supprimer la mission d’un autre joueur.')
+  }
+  delete room.customMissions[missionId]
   writeRoom(room)
 }
 

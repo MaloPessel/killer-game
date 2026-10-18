@@ -8,9 +8,14 @@
     "build": "vite build",
     "preview": "vite preview",
     "firebase:login": "firebase login",
-    "firebase:deploy:rules": "firebase deploy --only database"
+    "firebase:deploy:rules": "firebase deploy --only database --project prod",
+    "test:rules": "firebase emulators:exec --only database --project demo-killer-rules \"node --test --test-reporter=./tests/rules/reporter.mjs --test-concurrency=1 --test-force-exit 'tests/rules/*.test.mjs'\"",
+    "emulators": "firebase emulators:start --only database,auth --project demo-killer",
+    "dev:emulator": "VITE_FIREBASE_EMULATOR=1 vite",
+    "firebase:deploy:rules:staging": "firebase deploy --only database --project staging"
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.2",
     "firebase-tools": "^15.30.2",
     "vite": "^8.3.0"
   },

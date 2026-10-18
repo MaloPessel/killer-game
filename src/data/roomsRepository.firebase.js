@@ -4,11 +4,26 @@ import { getPlayerUid } from '../identity/identity.js'
 import { buildInitialAssignments } from '../game/assignment.js'
 import { resolveMissionPool, resolveRoomMissionPool, pickReplacementMissionId } from '../game/missions.js'
 import { findPendingClaimByKiller } from '../game/claims.js'
+import {
+  generateRoomCode,
+  isValidRoomCode,
+  customMissionId,
+  nextFreeCustomMissionIndex,
+  customMissionIdsByAuthor,
+  MAX_PLAYERS,
+  MAX_CUSTOM_MISSIONS_PER_PLAYER,
+  ROOM_CREATION_COOLDOWN_MS,
+} from '../game/lobby.js'
 
-const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' // sans 0/O/1/I
 export const MIN_PLAYERS_TO_START = 3
 export const MAX_MISSION_TEXT_LENGTH = 200
 export const MAX_PSEUDO_LENGTH = 40
+export { MAX_PLAYERS, MAX_CUSTOM_MISSIONS_PER_PLAYER }
+
+// Nouvelles tentatives après un rejet des règles qui peut venir d'une course
+// (code déjà pris, compteur lu périmé) plutôt que d'un vrai refus.
+const MAX_CREATE_ATTEMPTS = 5
+const MAX_COUNTER_ATTEMPTS = 3
 
 function failure(code, message) {
   const error = new Error(message)
@@ -27,16 +42,50 @@ function assertValidPseudo(pseudo) {
   }
 }
 
-function generateRoomCode() {
-  let code = ''
-  for (let i = 0; i < 4; i++) {
-    code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)]
-  }
-  return code
+// Un non-membre ne distingue pas une room inexistante, une partie lancée et
+// une room qui ne le concerne pas : les règles lui refusent tout, sauf
+// playerCount pendant le lobby. Un seul message pour les trois cas.
+function roomUnavailable() {
+  return failure('ROOM_UNAVAILABLE', 'Code invalide ou partie déjà lancée.')
 }
 
-function generateMissionId() {
-  return `custom-${crypto.randomUUID()}`
+// Un refus des règles, sous ses deux formes : rejet d'écriture (code
+// PERMISSION_DENIED) et rejet de lecture par get() (message seul).
+function isPermissionDenied(err) {
+  return err?.code === 'PERMISSION_DENIED' || /permission[_ ]denied/i.test(String(err?.message ?? ''))
+}
+
+// Heure du serveur, via le décalage que le SDK mesure à la connexion : le
+// délai entre deux créations est vérifié par les règles avec `now`, donc
+// l'horloge du téléphone (parfois décalée) ne doit pas servir à l'annoncer.
+//
+// Le callback peut tomber de façon synchrone, pendant l'appel à onValue,
+// quand la valeur est déjà en cache : on ne se désabonne donc qu'après.
+function serverNow() {
+  return new Promise((resolve) => {
+    let unsubscribe = null
+    let settled = false
+    unsubscribe = onValue(ref(db, '.info/serverTimeOffset'), (snapshot) => {
+      if (settled) return
+      settled = true
+      resolve(Date.now() + (snapshot.val() ?? 0))
+      if (unsubscribe) unsubscribe()
+    })
+    if (settled) unsubscribe()
+  })
+}
+
+async function assertRoomCreationAllowed(uid) {
+  const snapshot = await get(ref(db, `users/${uid}/lastRoomAt`))
+  if (!snapshot.exists()) return
+  const remainingMs = snapshot.val() + ROOM_CREATION_COOLDOWN_MS - (await serverNow())
+  if (remainingMs > 0) {
+    const seconds = Math.ceil(remainingMs / 1000)
+    throw failure(
+      'ROOM_CREATION_TOO_SOON',
+      `Tu viens de créer une partie. Attends encore ${seconds}\u00a0s avant d’en créer une autre.`,
+    )
+  }
 }
 
 function roomRef(code) {
@@ -49,72 +98,143 @@ function privateRef(code, uid) {
 
 export async function createRoom({ uid, pseudo }) {
   assertValidPseudo(pseudo)
-  const now = Date.now()
+  await assertRoomCreationAllowed(uid)
 
-  // Contrairement à la version locale (lit tous les codes existants pour
-  // éviter une collision, puis écrit sans garantie), on tente une création
-  // atomique par runTransaction sur le code candidat : si le nœud existe déjà
-  // (currentData non nul), on abandonne cette tentative (return undefined)
-  // et on retire un nouveau code, plutôt que de risquer d'écraser une room
-  // existante entre la lecture et l'écriture.
-  for (;;) {
+  // Plus de runTransaction() sur rooms/{code} : une transaction doit lire le
+  // nœud, et la lecture d'une room est réservée à ses membres, donc refusée
+  // pour un code encore libre. Un seul update() pose la room et lastRoomAt
+  // ensemble, ce que la règle de création exige (délai de 30 s par joueur).
+  // L'exclusivité vient de la règle (`!data.exists()`) : si le code est déjà
+  // pris, tout l'update() est rejeté, et on en tire un autre. Un rejet peut
+  // aussi venir du délai (une création depuis un autre onglet entre-temps) :
+  // assertRoomCreationAllowed le distingue après coup.
+  for (let attempt = 0; attempt < MAX_CREATE_ATTEMPTS; attempt++) {
     const code = generateRoomCode()
-    const result = await runTransaction(roomRef(code), (current) => {
-      if (current !== null) return undefined
-      return {
-        code,
-        hostUid: uid,
-        status: 'lobby',
-        winnerUid: null,
-        createdAt: now,
-        startedAt: null,
-        players: {
-          [uid]: { pseudo, alive: true, joinedAt: now },
+    try {
+      await update(ref(db), {
+        [`rooms/${code}`]: {
+          code,
+          hostUid: uid,
+          status: 'lobby',
+          createdAt: serverTimestamp(),
+          playerCount: 1,
+          players: {
+            [uid]: { pseudo, alive: true, joinedAt: serverTimestamp() },
+          },
         },
-      }
-    })
-    if (result.committed) return { code }
+        [`users/${uid}/lastRoomAt`]: serverTimestamp(),
+      })
+      return { code }
+    } catch (err) {
+      if (!isPermissionDenied(err)) throw err
+      await assertRoomCreationAllowed(uid)
+    }
   }
+  throw failure('ROOM_CREATION_FAILED', 'Impossible de créer la partie pour l’instant. Réessaie dans un instant.')
+}
+
+// Lit le compteur d'un lobby, seul champ qu'un non-membre a le droit de lire
+// (et seulement pendant le lobby) : refusé ou absent, c'est que le code est
+// faux ou que la partie a commencé.
+async function readLobbyPlayerCount(code) {
+  let snapshot
+  try {
+    snapshot = await get(ref(db, `rooms/${code}/playerCount`))
+  } catch (err) {
+    if (isPermissionDenied(err)) throw roomUnavailable()
+    throw err
+  }
+  if (typeof snapshot.val() !== 'number') throw roomUnavailable()
+  return snapshot.val()
 }
 
 export async function joinRoom({ uid, pseudo, code }) {
   assertValidPseudo(pseudo)
+  if (!isValidRoomCode(code)) throw roomUnavailable()
+
+  // Seule lecture possible avant d'être membre : sa propre entrée, lisible
+  // par soi seul (null si on n'est pas membre, que la room existe ou non).
+  // Déjà membre : rien à écrire, le pseudo n'est pas mis à jour sur un
+  // rejoin (même comportement qu'avant).
+  const own = await get(ref(db, `rooms/${code}/players/${uid}`))
+  if (own.exists()) return { code }
+
+  // Le compteur lu peut être périmé au moment d'écrire (une autre
+  // inscription entre-temps) : la règle exige exactement l'ancienne valeur
+  // + 1, donc l'écriture est rejetée, et on relit. Après quelques essais, ou
+  // si la partie a démarré entre-temps, on abandonne avec le message unique.
+  for (let attempt = 0; attempt < MAX_COUNTER_ATTEMPTS; attempt++) {
+    const count = await readLobbyPlayerCount(code)
+    if (count >= MAX_PLAYERS) {
+      throw failure('ROOM_FULL', `La partie est complète (${MAX_PLAYERS}\u00a0joueurs maximum).`)
+    }
+    try {
+      await update(ref(db), {
+        [`rooms/${code}/players/${uid}`]: { pseudo, alive: true, joinedAt: serverTimestamp() },
+        [`rooms/${code}/playerCount`]: count + 1,
+      })
+      return { code }
+    } catch (err) {
+      if (!isPermissionDenied(err)) throw err
+    }
+  }
+  throw roomUnavailable()
+}
+
+// Retire un joueur du lobby : lui-même (leaveRoom) ou par l'hôte
+// (kickPlayer). Même écriture dans les deux cas : son entrée, ses missions
+// personnalisées, et le compteur à -1, qui doit valoir exactement l'ancienne
+// valeur - 1 (sinon rejet, relecture, nouvel essai, comme joinRoom).
+//
+// `room` : la room déjà lue par l'appelant, utilisée pour le premier essai ;
+// les essais suivants relisent.
+async function removePlayerFromLobby({ code, room: initialRoom, actorUid, playerUid }) {
+  for (let attempt = 0; attempt < MAX_COUNTER_ATTEMPTS; attempt++) {
+    const room = attempt === 0 ? initialRoom : await getRoom(code)
+    // Room devenue illisible : le joueur qui part n'en fait déjà plus partie.
+    if (!room) {
+      if (actorUid === playerUid) return
+      throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
+    }
+    if (room.status !== 'lobby') throw failure('ROOM_NOT_IN_LOBBY', 'La partie n’est plus en lobby.')
+    if (!room.players?.[playerUid]) return
+
+    const updates = {
+      [`rooms/${code}/players/${playerUid}`]: null,
+      [`rooms/${code}/playerCount`]: room.playerCount - 1,
+    }
+    // Pour un retrait par l'hôte, la règle de playerCount exige que
+    // lastKickedUid nomme, dans la même écriture, le joueur qui disparaît :
+    // sans ça, rien ne relierait le décrément de l'hôte à un vrai départ.
+    if (actorUid !== playerUid) updates[`rooms/${code}/lastKickedUid`] = playerUid
+    for (const missionId of customMissionIdsByAuthor(room.customMissions, playerUid)) {
+      updates[`rooms/${code}/customMissions/${missionId}`] = null
+    }
+    try {
+      await update(ref(db), updates)
+      return
+    } catch (err) {
+      if (!isPermissionDenied(err)) throw err
+    }
+  }
+  throw failure('PLAYER_REMOVAL_FAILED', 'Le changement n’a pas pu être enregistré. Réessaie dans un instant.')
+}
+
+export async function leaveRoom({ uid, code }) {
+  const room = await getRoom(code)
+  if (!room) return
+  if (room.hostUid === uid) {
+    throw failure('HOST_CANNOT_LEAVE', 'L’hôte ne peut pas quitter sa propre partie.')
+  }
+  await removePlayerFromLobby({ code, room, actorUid: uid, playerUid: uid })
+}
+
+export async function kickPlayer({ uid, code, playerUid }) {
   const room = await getRoom(code)
   if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
-
-  const alreadyJoined = Boolean(room.players?.[uid])
-  if (!alreadyJoined && room.status !== 'lobby') {
-    throw failure('ROOM_ALREADY_STARTED', 'La partie a déjà commencé.')
-  }
-
-  // Transaction bornée à la propre entrée du joueur appelant : toujours
-  // lisible/écrivable par lui (voir database.rules.json), jamais besoin de
-  // toucher aux autres joueurs. currentData non nul = déjà membre, no-op
-  // idempotent comme en local (le pseudo n'est pas mis à jour sur un rejoin).
-  try {
-    await runTransaction(ref(db, `rooms/${code}/players/${uid}`), (current) => {
-      if (current !== null) return undefined
-      return { pseudo, alive: true, joinedAt: Date.now() }
-    })
-  } catch (err) {
-    // Le check `room.status !== 'lobby'` ci-dessus lit un instantané qui
-    // peut être dépassé au moment où cette transaction commit réellement :
-    // si le statut quitte 'lobby' entre les deux (l'hôte démarre la partie
-    // pendant que ce join est en vol), la règle players/$uid le refuse
-    // elle-même — et un refus de règle fait *rejeter* runTransaction plutôt
-    // que résoudre `{committed:false}` (réservé à l'abandon local de
-    // l'update function ci-dessus). Sur ce chemin précis, `auth.uid === $uid`
-    // est garanti par construction (uid vient de l'appelant lui-même), donc
-    // un PERMISSION_DENIED ne peut venir que de la condition de statut :
-    // on le remappe vers le même code applicatif que le check statique,
-    // plutôt que de laisser fuiter l'erreur Firebase brute jusqu'à l'UI.
-    if (err.code === 'PERMISSION_DENIED') {
-      throw failure('ROOM_ALREADY_STARTED', 'La partie a déjà commencé.')
-    }
-    throw err
-  }
-
-  return { code }
+  if (room.hostUid !== uid) throw failure('NOT_HOST', 'Seul l’hôte peut retirer un joueur.')
+  if (playerUid === uid) throw failure('HOST_CANNOT_LEAVE', 'L’hôte ne peut pas quitter sa propre partie.')
+  await removePlayerFromLobby({ code, room, actorUid: uid, playerUid })
 }
 
 // RTDB ne persiste jamais un objet vide ({} n'est écrit pour aucune clé) —
@@ -134,8 +254,17 @@ function normalizeRoom(room) {
   }
 }
 
+// null aussi quand la lecture est refusée : pour un non-membre (jamais
+// inscrit, parti, retiré par l'hôte), une room illisible et une room
+// inexistante, c'est la même chose.
 export async function getRoom(code) {
-  const snapshot = await get(roomRef(code))
+  let snapshot
+  try {
+    snapshot = await get(roomRef(code))
+  } catch (err) {
+    if (isPermissionDenied(err)) return null
+    throw err
+  }
   return snapshot.exists() ? normalizeRoom(snapshot.val()) : null
 }
 
@@ -147,7 +276,11 @@ export async function getRoom(code) {
 // listener sur ce chemin séparé, et republie l'objet fusionné à chaque
 // changement de l'un ou l'autre — la room publique reste la seule source
 // pour tout le reste, `private` n'y apparaît que pour l'uid courant.
-export function subscribeToRoom(code, callback) {
+//
+// `onError` reçoit le refus de lecture, que le SDK signale en annulant le
+// listener : le joueur n'est pas (ou plus) membre de la room. Après une
+// annulation, le listener ne livre plus rien.
+export function subscribeToRoom(code, callback, onError = () => {}) {
   let cancelled = false
   let latestRoom = null
   let latestPrivate = null
@@ -165,19 +298,31 @@ export function subscribeToRoom(code, callback) {
     })
   }
 
-  const unsubscribeRoom = onValue(roomRef(code), (snapshot) => {
-    latestRoom = snapshot.exists() ? normalizeRoom(snapshot.val()) : null
-    emit()
-  })
+  const unsubscribeRoom = onValue(
+    roomRef(code),
+    (snapshot) => {
+      latestRoom = snapshot.exists() ? normalizeRoom(snapshot.val()) : null
+      emit()
+    },
+    (err) => {
+      if (!cancelled) onError(err)
+    },
+  )
 
   getPlayerUid()
     .then((uid) => {
       if (cancelled) return
       myUid = uid
-      unsubscribePrivate = onValue(privateRef(code, uid), (snapshot) => {
-        latestPrivate = snapshot.exists() ? snapshot.val() : null
-        emit()
-      })
+      unsubscribePrivate = onValue(
+        privateRef(code, uid),
+        (snapshot) => {
+          latestPrivate = snapshot.exists() ? snapshot.val() : null
+          emit()
+        },
+        // Lisible par son propriétaire en toutes circonstances : un refus ici
+        // serait une incohérence, journalisée sans couper la room.
+        (err) => console.error('subscribeToRoom : lecture de private/ refusée :', err),
+      )
     })
     .catch((err) => {
       // En pratique quasi jamais atteint : le seul appelant (roomScreen.js)
@@ -210,34 +355,55 @@ export async function addCustomMission({ uid, code, text }) {
     throw failure('MISSION_TEXT_TOO_LONG', `Le texte de la mission ne peut pas dépasser ${MAX_MISSION_TEXT_LENGTH} caractères.`)
   }
 
-  // Pas de transaction nécessaire, contrairement aux autres mutateurs :
-  // missionId est un uuid neuf à chaque appel, donc deux soumissions
-  // concurrentes écrivent sur deux clés distinctes — rien à lire avant
-  // d'écrire. C'est exactement le point que la version locale ratait
-  // (NOTES.md Limitation #1) : elle relit toute la room, mute en mémoire
-  // JS, puis réécrit la room entière, donc une soumission simultanée sur un
-  // autre onglet peut être silencieusement écrasée par ce read-modify-write.
-  // Ici, l'écriture est bornée à sa propre feuille neuve, aucune collision
-  // possible.
-  const missionId = generateMissionId()
-  try {
-    await set(ref(db, `rooms/${code}/customMissions/${missionId}`), {
-      id: missionId,
-      text: trimmed,
-      authorUid: uid,
-      createdAt: Date.now(),
-    })
-  } catch (err) {
-    // Même schéma de course que joinRoom ci-dessus : `room.status !== 'lobby'`
-    // a été vérifié sur un instantané qui peut être dépassé au moment du
-    // commit — si l'hôte démarre la partie pendant que cet envoi est en vol,
-    // la règle customMissions/$missionId (qui exige status === 'lobby' au
-    // moment de l'écriture) le refuse elle-même. `missionId` étant un uuid
-    // neuf et `uid` déjà vérifié membre juste au-dessus, le seul refus
-    // plausible sur ce chemin est bien cette condition de statut.
-    if (err.code === 'PERMISSION_DENIED') {
-      throw failure('ROOM_NOT_IN_LOBBY', "La partie n’est plus en lobby.")
+  // Clé `{uid}_{index}` (index 0 à 4) : la règle n'accepte que ces cinq
+  // clés pour leur auteur, ce qui plafonne les missions par joueur. Deux
+  // envois simultanés du même joueur (deux onglets) visent le même index :
+  // le second est rejeté par `!data.exists()` et passe à l'index suivant.
+  // Pas de relecture pour choisir cet index : avec le listener de la room
+  // ouvert, getRoom() répond depuis le cache, qui peut ne pas encore
+  // contenir la mission de l'autre onglet (voir NOTES.md, second piège du
+  // SDK). La relecture ne sert qu'à expliquer un refus.
+  let index = nextFreeCustomMissionIndex(room.customMissions, uid)
+  while (index !== null) {
+    const missionId = customMissionId(uid, index)
+    try {
+      await set(ref(db, `rooms/${code}/customMissions/${missionId}`), {
+        id: missionId,
+        text: trimmed,
+        authorUid: uid,
+        createdAt: Date.now(),
+      })
+      return
+    } catch (err) {
+      if (!isPermissionDenied(err)) throw err
+      // Refus plausibles : la partie a démarré entre-temps (la règle exige
+      // status === 'lobby'), le joueur a été retiré du lobby, ou l'index
+      // vient d'être pris depuis un autre onglet.
+      const current = await getRoom(code)
+      if (!current) throw failure('PLAYER_NOT_FOUND', 'Tu ne fais plus partie de cette partie.')
+      if (current.status !== 'lobby') throw failure('ROOM_NOT_IN_LOBBY', 'La partie n’est plus en lobby.')
+      index = nextFreeCustomMissionIndex(current.customMissions, uid, index + 1)
     }
+  }
+  throw failure(
+    'TOO_MANY_MISSIONS',
+    `Tu as déjà proposé ${MAX_CUSTOM_MISSIONS_PER_PLAYER}\u00a0missions, le maximum.`,
+  )
+}
+
+export async function deleteCustomMission({ uid, code, missionId }) {
+  const room = await getRoom(code)
+  if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
+  if (room.status !== 'lobby') throw failure('ROOM_NOT_IN_LOBBY', 'La partie n’est plus en lobby.')
+  const mission = room.customMissions?.[missionId]
+  if (!mission) return
+  if (room.hostUid !== uid && mission.authorUid !== uid) {
+    throw failure('NOT_HOST', 'Seul l’hôte peut supprimer la mission d’un autre joueur.')
+  }
+  try {
+    await set(ref(db, `rooms/${code}/customMissions/${missionId}`), null)
+  } catch (err) {
+    if (isPermissionDenied(err)) throw failure('ROOM_NOT_IN_LOBBY', 'La partie n’est plus en lobby.')
     throw err
   }
 }

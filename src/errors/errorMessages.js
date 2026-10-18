@@ -54,7 +54,7 @@ function isSdkError(err) {
 
 /**
  * `overrides` : messages propres à un écran, par code, prioritaires sur tout
- * le reste (ex. homeScreen.js, qui reformule ROOM_NOT_FOUND pour le joueur
+ * le reste (ex. homeScreen.js, qui reformule ROOM_UNAVAILABLE pour le joueur
  * qui tape un code).
  */
 export function errorMessageFor(err, overrides = {}) {

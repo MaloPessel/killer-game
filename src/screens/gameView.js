@@ -6,6 +6,7 @@ import { focusScreen } from './screenFocus.js'
 import { setStatusAnnouncement } from './statusAnnouncer.js'
 import { errorMessageFor } from '../errors/errorMessages.js'
 import { errorLineHtml, clearErrorLine, showErrorLine } from './errorLine.js'
+import { withTimeout } from './withTimeout.js'
 
 // Au-delà de ce délai, on traite une action confirmée par boîte
 // (confirmation, refus, annulation) comme bloquée plutôt que d'attendre
@@ -68,29 +69,10 @@ function clearGameError(container) {
   clearErrorLine(container, 'game-error')
 }
 
-/**
- * Fait échouer explicitement une promesse qui traîne trop longtemps plutôt
- * que d'attendre indéfiniment, sans rien connaître de ce qu'elle représente
- * (Firebase ou autre) — séparé de l'appel à l'action elle-même car
- * runDialogAction plus bas a besoin de réessayer sur la MÊME
- * requête en cours plutôt que d'en relancer une nouvelle à chaque essai
- * (voir le commentaire sur `realCall` dans runDialogAction, qui explique pourquoi).
- */
-function withTimeout(promise, ms, timeoutMessage) {
-  return new Promise((resolve, reject) => {
-    const timeoutId = setTimeout(() => reject(new Error(timeoutMessage)), ms)
-    promise.then(
-      (value) => {
-        clearTimeout(timeoutId)
-        resolve(value)
-      },
-      (err) => {
-        clearTimeout(timeoutId)
-        reject(err)
-      }
-    )
-  })
-}
+// withTimeout (./withTimeout.js) est séparé de l'appel à l'action
+// elle-même car runDialogAction plus bas a besoin de réessayer sur la MÊME
+// requête en cours plutôt que d'en relancer une nouvelle à chaque essai
+// (voir le commentaire sur `realCall`, qui explique pourquoi).
 
 /**
  * Ouvre une boîte de confirmation dont le bouton Confirmer lance une

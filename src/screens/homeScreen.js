@@ -1,5 +1,6 @@
 import { getPlayerUid } from '../identity/identity.js'
 import { createRoom, joinRoom, MAX_PSEUDO_LENGTH } from '../data/index.js'
+import { ROOM_CODE_LENGTH } from '../game/lobby.js'
 import { navigate } from '../router.js'
 import { errorMessageFor } from '../errors/errorMessages.js'
 
@@ -10,8 +11,9 @@ import { errorMessageFor } from '../errors/errorMessages.js'
 const HOME_ERROR_MESSAGES = {
   PSEUDO_REQUIRED: 'Choisis un pseudo pour jouer.',
   PSEUDO_TOO_LONG: `Ton pseudo ne peut pas dépasser ${MAX_PSEUDO_LENGTH} caractères.`,
-  ROOM_NOT_FOUND: 'Aucune partie avec ce code. Vérifie-le auprès de la personne qui l’a créée.',
-  ROOM_ALREADY_STARTED: 'Cette partie a déjà commencé, tu ne peux plus la rejoindre.',
+  // Un seul message pour un code faux et une partie déjà lancée : les règles
+  // ne laissent pas un non-membre faire la différence (voir joinRoom).
+  ROOM_UNAVAILABLE: 'Code invalide ou partie déjà lancée. Vérifie le code auprès de la personne qui a créé la partie.',
 }
 
 // `required` laisse passer un champ fait d'espaces, que les handlers
@@ -23,7 +25,8 @@ const CODE_REQUIRED_MESSAGE = 'Entre le code de la room.'
 const FIELD_BY_ERROR_CODE = {
   PSEUDO_REQUIRED: 'pseudo',
   PSEUDO_TOO_LONG: 'pseudo',
-  ROOM_NOT_FOUND: 'code',
+  ROOM_UNAVAILABLE: 'code',
+  ROOM_FULL: 'code',
 }
 
 export function renderHomeScreen(container) {
@@ -59,7 +62,7 @@ export function renderHomeScreen(container) {
             Code de la room
             <span class="room-code-tag">
               <span class="hole" aria-hidden="true"></span>
-              <input name="code" class="code-input" required autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="4" aria-describedby="join-error" />
+              <input name="code" class="code-input" required autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="${ROOM_CODE_LENGTH}" aria-describedby="join-error" />
             </span>
           </label>
           <button type="submit">Rejoindre</button>

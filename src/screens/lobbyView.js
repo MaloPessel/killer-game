@@ -1,7 +1,28 @@
-import { startGame, addCustomMission, MIN_PLAYERS_TO_START, MAX_MISSION_TEXT_LENGTH } from '../data/index.js'
+import {
+  startGame,
+  addCustomMission,
+  deleteCustomMission,
+  leaveRoom,
+  kickPlayer,
+  MIN_PLAYERS_TO_START,
+  MAX_MISSION_TEXT_LENGTH,
+} from '../data/index.js'
 import { errorMessageFor } from '../errors/errorMessages.js'
 import { setStatusAnnouncement } from './statusAnnouncer.js'
 import { errorLineHtml, clearErrorLine, showErrorLine } from './errorLine.js'
+import { openConfirmDialog, closeConfirmDialog } from '../components/confirmDialog.js'
+import { focusScreen } from './screenFocus.js'
+import { navigate } from '../router.js'
+import { withTimeout } from './withTimeout.js'
+
+// Même délai que les boîtes de gameView.js, pour la même raison : une boîte
+// en vol bloque Annuler, et le SDK met les écritures hors ligne en file sans
+// jamais rejeter. Les trois actions du lobby se relancent sans risque (elles
+// relisent la room et ne font rien si le joueur ou la mission a déjà
+// disparu) : pas besoin de mémoriser la requête comme runDialogAction.
+const LOBBY_ACTION_TIMEOUT_MS = 12000
+const LOBBY_ACTION_TIMEOUT_MESSAGE =
+  'Ça prend du temps… Vérifie ta connexion. Si tu fermes ou réessaies, ce changement peut quand même aboutir plus tard.'
 
 // État du lobby tenu en dehors du DOM. renderLobbyView remplace tout le
 // innerHTML à chaque mise à jour de room, y compris pour une mise à jour
@@ -24,6 +45,19 @@ let addMissionError = ''
 let lobbyError = ''
 let addMissionPending = false
 let startPending = false
+// Vrai dès que le joueur confirme son départ : la lecture de la room lui est
+// alors retirée (il n'en est plus membre), et roomScreen.js doit le ramener
+// à l'accueil au lieu d'afficher « tu ne fais plus partie de la partie ».
+//
+// Reste vrai si la boîte expire (12 s) pendant que l'écriture est toujours
+// en vol, même si le joueur choisit alors « Rester » : le départ peut encore
+// aboutir, et l'accueil est alors la bonne destination. S'il était retiré
+// par l'hôte dans cette fenêtre, il arriverait aussi à l'accueil, sans le
+// message de retrait : accepté, il avait demandé à partir.
+let leavingRoom = false
+// La boîte ouverte depuis le lobby, et ce qu'elle concerne : un rendu qui ne
+// trouve plus ce joueur ou cette mission (parti, déjà retiré) la ferme.
+let openLobbyDialog = null
 
 // À appeler par roomScreen.js à chaque entrée dans une room (code différent
 // ou ré-entrée) : sans ça, l'état d'une room quittée sans démarrer
@@ -37,6 +71,13 @@ export function resetLobbyState() {
   lobbyError = ''
   addMissionPending = false
   startPending = false
+  leavingRoom = false
+  openLobbyDialog = null
+}
+
+/** Vrai si le joueur vient de quitter lui-même la room (voir leavingRoom). */
+export function isLeavingRoom() {
+  return leavingRoom
 }
 
 // Nombre de missions personnalisées du dernier rendu, relu par l'annonce
@@ -48,8 +89,18 @@ export function renderLobbyView(container, { room, uid }) {
   const isHost = uid === room.hostUid
   const playerEntries = Object.entries(room.players)
   const canStart = isHost && playerEntries.length >= MIN_PLAYERS_TO_START
-  const customMissionCount = Object.keys(room.customMissions ?? {}).length
+  const customMissions = Object.values(room.customMissions ?? {})
+  const customMissionCount = customMissions.length
   latestCustomMissionCount = customMissionCount
+
+  // Le sujet de la boîte ouverte a disparu (le joueur est parti, la mission
+  // a été retirée depuis un autre appareil) : la boîte n'a plus d'objet.
+  if (openLobbyDialog) {
+    const gone =
+      (openLobbyDialog.kind === 'kick' && !room.players[openLobbyDialog.id]) ||
+      (openLobbyDialog.kind === 'mission' && !room.customMissions?.[openLobbyDialog.id])
+    if (gone) closeConfirmDialog(openLobbyDialog.key)
+  }
 
   // Une seule action ruban à l'écran (One Ribbon Rule, DESIGN.md) : quand
   // l'hôte peut démarrer, c'est « Démarrer la partie » qui la porte, et
@@ -80,6 +131,11 @@ export function renderLobbyView(container, { room, uid }) {
                   ${escapeHtml(player.pseudo)}
                   ${playerUid === room.hostUid ? '<span class="tag-chip">hôte</span>' : ''}
                   ${playerUid === uid ? '<span class="tag-chip tag-chip--self">toi</span>' : ''}
+                  ${
+                    isHost && playerUid !== uid
+                      ? `<button id="kick-${escapeHtml(playerUid)}" type="button" class="button-secondary row-action" data-kick-uid="${escapeHtml(playerUid)}">Retirer<span class="visually-hidden"> ${escapeHtml(player.pseudo)}</span></button>`
+                      : ''
+                  }
                 </li>
               `
             )
@@ -100,6 +156,7 @@ export function renderLobbyView(container, { room, uid }) {
           </form>
         </div>
         <p>${missionCountLabel(customMissionCount)}</p>
+        ${isHost && customMissionCount > 0 ? hostMissionListHtml(customMissions, room.players) : ''}
       </div>
 
       ${
@@ -128,7 +185,10 @@ export function renderLobbyView(container, { room, uid }) {
               </form>
             </div>
           `
-          : '<p>En attente que l’hôte démarre la partie…</p>'
+          : `
+            <p>En attente que l’hôte démarre la partie…</p>
+            <button id="leave-btn" type="button" class="button-secondary leave-action">Quitter la partie</button>
+          `
       }
 
       ${errorLineHtml('lobby-error', lobbyError)}
@@ -196,6 +256,60 @@ export function renderLobbyView(container, { room, uid }) {
     }
   })
 
+  for (const button of container.querySelectorAll('[data-kick-uid]')) {
+    button.addEventListener('click', () => {
+      const playerUid = button.dataset.kickUid
+      const pseudo = room.players[playerUid]?.pseudo ?? 'ce joueur'
+      confirmLobbyAction(container, {
+        subject: { kind: 'kick', id: playerUid },
+        title: `Retirer ${pseudo}\u00a0?`,
+        message: `${pseudo} quittera le lobby, et ses missions personnalisées seront supprimées. Tant que la partie n’a pas commencé, cette personne pourra revenir avec le code.`,
+        confirmLabel: 'Retirer',
+        cancelLabel: 'Garder',
+        action: () => kickPlayer({ uid, code: room.code, playerUid }),
+        lateErrorPrefix: `${pseudo} n’a pas pu être retiré\u00a0: `,
+        returnFocusSelector: '#player-list button, h1',
+      })
+    })
+  }
+
+  for (const button of container.querySelectorAll('[data-delete-mission-id]')) {
+    button.addEventListener('click', () => {
+      const missionId = button.dataset.deleteMissionId
+      const text = room.customMissions?.[missionId]?.text ?? ''
+      confirmLobbyAction(container, {
+        subject: { kind: 'mission', id: missionId },
+        title: 'Supprimer cette mission\u00a0?',
+        message: `«\u00a0${text}\u00a0» ne pourra pas être tirée dans cette partie. Son auteur n’est pas prévenu.`,
+        confirmLabel: 'Supprimer',
+        cancelLabel: 'Garder',
+        action: () => deleteCustomMission({ uid, code: room.code, missionId }),
+        lateErrorPrefix: 'La mission n’a pas pu être supprimée\u00a0: ',
+        returnFocusSelector: '#host-mission-list button, #mission-text',
+      })
+    })
+  }
+
+  container.querySelector('#leave-btn')?.addEventListener('click', async () => {
+    const confirmed = await confirmLobbyAction(container, {
+      subject: { kind: 'leave', id: uid },
+      title: 'Quitter cette partie\u00a0?',
+      message: 'Tes missions personnalisées seront supprimées. Tant que la partie n’a pas commencé, tu pourras revenir avec le code.',
+      confirmLabel: 'Quitter',
+      cancelLabel: 'Rester',
+      action: () => {
+        leavingRoom = true
+        return leaveRoom({ uid, code: room.code }).catch((err) => {
+          leavingRoom = false
+          throw err
+        })
+      },
+      lateErrorPrefix: 'Ton départ n’a pas pu être enregistré\u00a0: ',
+      returnFocusSelector: '#leave-btn',
+    })
+    if (confirmed) navigate('/')
+  })
+
   if (isHost) {
     const startForm = container.querySelector('#start-form')
 
@@ -226,6 +340,76 @@ export function renderLobbyView(container, { room, uid }) {
       }
     })
   }
+}
+
+/**
+ * Ouvre une boîte de confirmation pour une action du lobby, et rend le focus
+ * au bon endroit à la fermeture : le lobby est re-rendu à chaque mise à jour
+ * de room, donc le bouton qui a ouvert la boîte peut avoir été remplacé (ou
+ * retiré, si l'action a réussi), et la restauration native du <dialog>
+ * échoue alors sans bruit. Même correction que runDialogAction (gameView.js).
+ */
+//
+// Le SDK applique l'écriture localement avant la réponse du serveur : un
+// retrait ou une suppression fait disparaître son objet du lobby tout de
+// suite, et le re-rendu ferme la boîte (voir openLobbyDialog) bien avant
+// que le serveur ait tranché. Un refus arrivé après cette fermeture
+// (partie lancée entre-temps, connexion revenue trop tard) ne
+// s'afficherait nulle part : il est remonté dans #lobby-error, comme
+// runDialogAction le fait dans #game-error (gameView.js).
+async function confirmLobbyAction(container, { subject, title, message, confirmLabel, cancelLabel, action, lateErrorPrefix, returnFocusSelector }) {
+  const key = `lobby-${subject.kind}`
+  openLobbyDialog = { ...subject, key }
+  let dialogClosed = false
+  // Textes posés par textContent dans la boîte : pas d'échappement à faire.
+  const confirmed = await openConfirmDialog({
+    key,
+    title,
+    message,
+    confirmLabel,
+    cancelLabel,
+    onConfirm: () => {
+      lobbyError = ''
+      clearErrorLine(container, 'lobby-error')
+      const call = action()
+      call.catch((err) => {
+        if (!dialogClosed) return // encore ouverte : la boîte affiche elle-même l'erreur
+        lobbyError = `${lateErrorPrefix}${errorMessageFor(err)}`
+        showErrorLine(container, 'lobby-error', lobbyError)
+      })
+      return withTimeout(call, LOBBY_ACTION_TIMEOUT_MS, LOBBY_ACTION_TIMEOUT_MESSAGE)
+    },
+  })
+  dialogClosed = true
+  if (openLobbyDialog?.key === key) openLobbyDialog = null
+  if (container.querySelector('#lobby') && !container.contains(document.activeElement)) {
+    focusScreen(container, returnFocusSelector)
+  }
+  return confirmed
+}
+
+// Liste des missions visible par l'hôte seul : arbitre de la partie, il doit
+// pouvoir retirer une mission inappropriée avant le tirage. Les autres
+// joueurs ne voient toujours que le nombre de missions. L'auteur est nommé,
+// pour que l'hôte sache à qui en parler.
+function hostMissionListHtml(customMissions, players) {
+  const sorted = [...customMissions].sort((a, b) => a.createdAt - b.createdAt)
+  return `
+    <p id="host-mission-hint" class="list-hint">Visibles par toi seul, en tant qu’hôte. Retire celles qui ne conviennent pas avant de lancer la partie.</p>
+    <ul id="host-mission-list" role="list" aria-describedby="host-mission-hint">
+      ${sorted
+        .map(
+          (mission) => `
+            <li>
+              <p class="mission-row-text">«\u00a0${escapeHtml(mission.text)}\u00a0»</p>
+              <p class="mission-row-author">par ${escapeHtml(players[mission.authorUid]?.pseudo ?? 'un joueur parti')}</p>
+              <button id="delete-mission-${escapeHtml(mission.id)}" type="button" class="button-secondary row-action" data-delete-mission-id="${escapeHtml(mission.id)}">Supprimer<span class="visually-hidden"> cette mission</span></button>
+            </li>
+          `
+        )
+        .join('')}
+    </ul>
+  `
 }
 
 // Le code de room épelé pour les lecteurs d'écran (« A B C D »), qui lisent

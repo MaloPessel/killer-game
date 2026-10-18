@@ -456,6 +456,66 @@ ul#player-list {
   }
 }
 
+/* Missions proposées, vues par l'hôte seul : même chrome utilitaire que la
+   liste des joueurs (fond étiquette, liseré ficelle, rayon 4px). */
+ul#host-mission-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    padding: 10px 12px;
+    background: var(--tag-bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow-wrap: anywhere;
+  }
+
+  p {
+    margin: 0;
+  }
+
+  .mission-row-text {
+    flex: 1 1 100%;
+    color: var(--text-h);
+  }
+
+  .mission-row-author {
+    flex: 1 1 auto;
+    font-size: 0.9375rem;
+  }
+}
+
+/* Gestes de modération dans une ligne (retirer un joueur, supprimer une
+   mission) : bouton secondaire calé à droite de sa ligne, plus compact que
+   le gabarit commun mais toujours une cible tactile de 44px. Jamais le
+   ruban : l'action vive du lobby reste « Ajouter » ou « Démarrer ». */
+.row-action {
+  flex: none;
+  margin-left: auto;
+  padding: 8px 14px;
+  min-height: 44px;
+}
+
+.list-hint {
+  margin: 0;
+  font-size: 0.9375rem;
+  color: var(--text);
+}
+
+/* « Quitter la partie » : un geste rare et à faible enjeu, sous le message
+   d'attente, jamais étiré sur toute la largeur. */
+.leave-action {
+  align-self: flex-start;
+}
+
 /* Petites étiquettes utilitaires (hôte, toi...) : même famille que le
    gift-tag mais non tournée, réservée aux marqueurs courts en ligne. */
 .tag-chip {
@@ -853,7 +913,9 @@ form > .error-line:empty,
   box-shadow: none;
   background: transparent;
   padding: 9px 0;
-  width: 6ch;
+  /* Six caractères mono, plus l'espacement de 2px entre chacun
+     (letter-spacing de input.code-input) et la place du curseur. */
+  width: calc(6ch + 14px);
   /* Cible tactile : 43px sans ça en dessous de 1024px (corps à 16px). */
   min-height: 44px;
   box-sizing: border-box;
