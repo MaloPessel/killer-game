@@ -1,6 +1,11 @@
 /**
  * Catalogue statique de missions. Contenu provisoire — l'utilisateur n'a pas
  * fourni de missions réelles, à remplacer/enrichir librement plus tard.
+ *
+ * Les ids sont recopiés dans database.rules.json (private/$uid/missionId
+ * n'accepte qu'une mission existante) : ajouter ou renommer une mission ici
+ * impose de mettre la règle à jour, sans quoi le lancement d'une partie qui
+ * la tire est rejeté. tests/rules/game-flow.test.mjs le vérifie pour chaque id.
  */
 export const MISSIONS = [
   { id: 'compliment', text: 'Faire un compliment sincère à ta cible sans qu’elle se doute de rien.' },

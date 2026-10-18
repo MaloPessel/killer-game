@@ -91,6 +91,8 @@ describe('C5 : création bornée', () => {
       winnerUid: HOST,
       startedAt: 1,
       missionMode: 'fixed',
+      kicked: { [P2]: true },
+      lastKickedUid: P2,
     }
     for (const [field, value] of Object.entries(extras)) {
       await expectOnlyVariantRejected((p) => { p[`rooms/${CODE6}`][field] = value })
@@ -271,7 +273,7 @@ describe('I1 : fin de partie', () => {
     await assertFails(as(P3).ref(`rooms/${CODE}/status`).set('finished'))
   })
 
-  test('un joueur vivant ne termine pas la partie à lui seul', { todo: 'lot 3 : finished/winnerUid seulement dans la confirmation fusionnée' }, async () => {
+  test('un joueur vivant ne termine pas la partie à lui seul', async () => {
     await seed(playingRoom())
     await assertFails(
       as(P2).ref().update({ [`rooms/${CODE}/status`]: 'finished', [`rooms/${CODE}/winnerUid`]: P2 }),

@@ -183,10 +183,12 @@ describe('expulser un joueur du lobby', () => {
   // Comme kickPlayer : lastKickedUid nomme le joueur retiré dans la même
   // écriture, seule façon pour la règle de vérifier que le décrément de
   // l'hôte correspond à un vrai départ.
+  // kicked/{uid} bannit le joueur : il ne pourra plus se réinscrire.
   const kick = (uid, newCount, extra = {}) => ({
     [`rooms/${CODE}/players/${uid}`]: null,
     [`rooms/${CODE}/playerCount`]: newCount,
     [`rooms/${CODE}/lastKickedUid`]: uid,
+    [`rooms/${CODE}/kicked/${uid}`]: true,
     ...extra,
   })
 
@@ -234,6 +236,14 @@ describe('expulser un joueur du lobby', () => {
     await assertFails(as(HOST).ref(`rooms/${CODE}/playerCount`).set(1))
   })
 
+  test('une expulsion sans bannissement (kicked) est refusée', async () => {
+    await seed(lobbyRoom())
+    const withoutBan = kick(P2, 2)
+    delete withoutBan[`rooms/${CODE}/kicked/${P2}`]
+    await assertFails(as(HOST).ref().update(withoutBan))
+    await assertSucceeds(as(HOST).ref().update(kick(P2, 2)))
+  })
+
   test("seul l'hôte écrit lastKickedUid", async () => {
     await seed(lobbyRoom())
     await assertFails(as(P3).ref().update({
@@ -248,6 +258,75 @@ describe('expulser un joueur du lobby', () => {
     await assertFails(as(HOST).ref().update(kick(P2, 2)))
     await seed(lobbyRoom())
     await assertSucceeds(as(HOST).ref().update(kick(P2, 2)))
+  })
+})
+
+describe('bannissement à l’expulsion', () => {
+  const kickWithBan = (uid, newCount) => ({
+    [`rooms/${CODE}/players/${uid}`]: null,
+    [`rooms/${CODE}/playerCount`]: newCount,
+    [`rooms/${CODE}/lastKickedUid`]: uid,
+    [`rooms/${CODE}/kicked/${uid}`]: true,
+  })
+  const leave = (uid, newCount) => ({
+    [`rooms/${CODE}/players/${uid}`]: null,
+    [`rooms/${CODE}/playerCount`]: newCount,
+  })
+
+  test('un joueur expulsé ne peut pas revenir', async () => {
+    await seed(lobbyRoom())
+    await assertSucceeds(as(HOST).ref().update(kickWithBan(P2, 2)))
+    await assertFails(as(P2).ref().update(join(P2, 3)))
+    // Témoin : un autre joueur rejoint sans problème la même room.
+    await assertSucceeds(as(STRANGER).ref().update(join(STRANGER, 3)))
+  })
+
+  test('un joueur parti de lui-même peut revenir', async () => {
+    await seed(lobbyRoom())
+    await assertSucceeds(as(P2).ref().update(leave(P2, 2)))
+    await assertSucceeds(as(P2).ref().update(join(P2, 3)))
+  })
+
+  test("kicked ne s'écrit que dans une expulsion", async () => {
+    await seed(lobbyRoom())
+    // Sans retirer le joueur, ou pour un joueur absent de la room.
+    await assertFails(as(HOST).ref(`rooms/${CODE}/kicked/${P2}`).set(true))
+    await assertFails(as(HOST).ref(`rooms/${CODE}/kicked/${STRANGER}`).set(true))
+    // Sur soi-même, ou avec une autre valeur que true.
+    await assertFails(as(HOST).ref(`rooms/${CODE}/kicked/${HOST}`).set(true))
+    const wrongValue = kickWithBan(P2, 2)
+    wrongValue[`rooms/${CODE}/kicked/${P2}`] = 'oui'
+    await assertFails(as(HOST).ref().update(wrongValue))
+    await assertSucceeds(as(HOST).ref().update(kickWithBan(P2, 2)))
+  })
+
+  test("seul l'hôte écrit kicked, et seulement pendant le lobby", async () => {
+    await seed(lobbyRoom())
+    // Un joueur qui part ne se bannit pas lui-même, et n'en bannit pas un autre.
+    await assertFails(as(P3).ref().update({ ...leave(P3, 2), [`rooms/${CODE}/kicked/${P3}`]: true }))
+    await assertFails(as(P3).ref(`rooms/${CODE}/kicked/${P2}`).set(true))
+    await assertFails(as(STRANGER).ref(`rooms/${CODE}/kicked/${P2}`).set(true))
+    await seed(playingRoom())
+    await assertFails(as(HOST).ref(`rooms/${CODE}/kicked/${P2}`).set(true))
+  })
+
+  test('personne ne retire une entrée de kicked', async () => {
+    await seed(lobbyRoom())
+    await assertSucceeds(as(HOST).ref().update(kickWithBan(P2, 2)))
+    for (const uid of [HOST, P2, P3, STRANGER]) {
+      await assertFails(as(uid).ref(`rooms/${CODE}/kicked/${P2}`).remove())
+      await assertFails(as(uid).ref(`rooms/${CODE}/kicked/${P2}`).set(false))
+    }
+    await assertFails(as(HOST).ref(`rooms/${CODE}/kicked`).remove())
+  })
+
+  test("l'expulsé lit sa propre entrée de kicked, et rien d'autre", async () => {
+    await seed(lobbyRoom())
+    await assertSucceeds(as(HOST).ref().update(kickWithBan(P2, 2)))
+    const own = await assertSucceeds(as(P2).ref(`rooms/${CODE}/kicked/${P2}`).get())
+    if (own.val() !== true) throw new Error('l’expulsé devrait lire true à son nom')
+    await assertFails(as(P2).ref(`rooms/${CODE}/kicked`).get())
+    await assertFails(as(STRANGER).ref(`rooms/${CODE}/kicked/${P2}`).get())
   })
 })
 

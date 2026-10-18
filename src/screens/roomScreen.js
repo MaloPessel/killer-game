@@ -1,5 +1,5 @@
 import { getPlayerUid } from '../identity/identity.js'
-import { subscribeToRoom } from '../data/index.js'
+import { subscribeToRoom, isKickedFrom } from '../data/index.js'
 import { deriveViewState } from '../game/deriveViewState.js'
 import { renderLobbyView, resetLobbyState, isLeavingRoom } from './lobbyView.js'
 import { renderGameView, resetGameViewState } from './gameView.js'
@@ -79,7 +79,18 @@ export function renderRoomScreen(container, code) {
             }
             const wasInRoom = previousState !== null && previousState !== 'not-found'
             previousState = 'unavailable'
-            renderAccessLost(container, code, { wasInRoom })
+            // Rendu immédiat, sans cause : le lobby périmé ne doit pas rester
+            // affiché, ni cliquable, le temps d'une lecture (qui peut traîner
+            // hors ligne). Puis précisé si le joueur a été expulsé : seul lui
+            // peut lire son entrée de kicked/. Sans réponse, le message reste
+            // sans cause.
+            renderAccessLost(container, code, { wasInRoom, kicked: false })
+            isKickedFrom({ code, uid })
+              .catch(() => false)
+              .then((kicked) => {
+                if (cancelled || !kicked || !container.querySelector('#room-unavailable')) return
+                renderAccessLost(container, code, { wasInRoom, kicked })
+              })
           },
         )
       })
@@ -103,24 +114,28 @@ export function renderRoomScreen(container, code) {
 }
 
 // Un non-membre ne peut rien lire de la room : code faux, partie déjà
-// lancée et room qui ne le concerne pas donnent le même écran. Si le joueur
-// était dans la room juste avant, il en est sorti pendant le lobby : retiré
-// par l'hôte, ou parti depuis un autre onglet (tous les onglets d'un
-// navigateur partagent la même identité). Le message ne tranche pas. Une
-// room purgée, elle, arrive en null, pas en refus.
-function renderAccessLost(container, code, { wasInRoom }) {
+// lancée et room qui ne le concerne pas donnent le même écran. Seule
+// l'expulsion se distingue, grâce à ce que le joueur peut lire à son propre
+// nom (kicked/{uid}). Un joueur qui était dans la room sans en avoir été
+// expulsé l'a très probablement quittée depuis un autre onglet (tous les
+// onglets d'un navigateur partagent la même identité), mais une lecture de
+// kicked/ ratée donnerait le même résultat : le message ne l'affirme pas.
+// Une room purgée, elle, arrive en null, pas en refus.
+function renderAccessLost(container, code, { wasInRoom, kicked }) {
   closeConfirmDialog()
   setStatusAnnouncement('')
-  const message = wasInRoom
-    ? 'Tu ne fais plus partie de cette partie\u00a0: tu l’as quittée, ou l’hôte t’a retiré du lobby.'
-    : `Code invalide ou partie déjà lancée (${escapeHtml(code)}).`
+  const message = kicked
+    ? 'L’hôte t’a retiré de cette partie.'
+    : wasInRoom
+      ? 'Tu ne fais plus partie de cette partie (tu l’as peut-être quittée depuis un autre onglet).'
+      : `Code invalide ou partie déjà lancée (${escapeHtml(code)}).`
   container.innerHTML = `
     <section>
       <p id="room-unavailable" role="alert" tabindex="-1">${message}</p>
       <a href="#/" class="cta-link">Retour à l’accueil</a>
     </section>
   `
-  syncDocumentTitle(container, wasInRoom ? 'Hors de la partie' : 'Partie inaccessible')
+  syncDocumentTitle(container, kicked ? 'Retiré de la partie' : wasInRoom ? 'Hors de la partie' : 'Partie inaccessible')
   focusScreen(container, '#room-unavailable')
 }
 

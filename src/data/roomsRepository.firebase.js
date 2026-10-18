@@ -49,6 +49,10 @@ function roomUnavailable() {
   return failure('ROOM_UNAVAILABLE', 'Code invalide ou partie déjà lancée.')
 }
 
+function kickedFromRoom() {
+  return failure('KICKED', 'L’hôte t’a retiré de cette partie.')
+}
+
 // Un refus des règles, sous ses deux formes : rejet d'écriture (code
 // PERMISSION_DENIED) et rejet de lecture par get() (message seul).
 function isPermissionDenied(err) {
@@ -176,6 +180,10 @@ export async function joinRoom({ uid, pseudo, code }) {
       return { code }
     } catch (err) {
       if (!isPermissionDenied(err)) throw err
+      // Un joueur expulsé est refusé par les règles comme un compteur
+      // périmé. Son bannissement est lisible par lui seul : le lire donne la
+      // vraie raison, sans un aller-retour de plus pour les autres joueurs.
+      if (await isKickedFrom({ code, uid })) throw kickedFromRoom()
     }
   }
   throw roomUnavailable()
@@ -206,7 +214,14 @@ async function removePlayerFromLobby({ code, room: initialRoom, actorUid, player
     // Pour un retrait par l'hôte, la règle de playerCount exige que
     // lastKickedUid nomme, dans la même écriture, le joueur qui disparaît :
     // sans ça, rien ne relierait le décrément de l'hôte à un vrai départ.
-    if (actorUid !== playerUid) updates[`rooms/${code}/lastKickedUid`] = playerUid
+    // Le même retrait le bannit (kicked/{uid}) : la règle d'inscription
+    // refuse ensuite cet uid, et celle de players/ exige ce bannissement pour
+    // tout retrait fait par l'hôte. Un joueur parti de lui-même, lui, peut
+    // revenir.
+    if (actorUid !== playerUid) {
+      updates[`rooms/${code}/lastKickedUid`] = playerUid
+      updates[`rooms/${code}/kicked/${playerUid}`] = true
+    }
     for (const missionId of customMissionIdsByAuthor(room.customMissions, playerUid)) {
       updates[`rooms/${code}/customMissions/${missionId}`] = null
     }
@@ -218,6 +233,19 @@ async function removePlayerFromLobby({ code, room: initialRoom, actorUid, player
     }
   }
   throw failure('PLAYER_REMOVAL_FAILED', 'Le changement n’a pas pu être enregistré. Réessaie dans un instant.')
+}
+
+/**
+ * Vrai si l'hôte a retiré ce joueur de la room (rooms/{code}/kicked/{uid},
+ * lisible par le joueur concerné seulement). Faux pour une room inexistante.
+ */
+export async function isKickedFrom({ code, uid }) {
+  try {
+    return (await get(ref(db, `rooms/${code}/kicked/${uid}`))).val() === true
+  } catch (err) {
+    if (isPermissionDenied(err)) return false
+    throw err
+  }
 }
 
 export async function leaveRoom({ uid, code }) {
@@ -456,7 +484,23 @@ export async function startGame({ uid, code, missionMode = 'fixed' }) {
   // ajouter d'entrée (garanti par la règle ci-dessus) : c'est cette lecture,
   // et non celle du tout début de fonction, qui sert de base aux assignations.
   const frozenRoom = await getRoom(code)
-  const assignments = buildInitialAssignments(frozenRoom.players, missionPool)
+  // Le pool aussi est relu ici, et plus seulement celui d'avant la phase 1 :
+  // la règle private/$uid/missionId exige désormais une mission existante,
+  // et une mission supprimée juste avant le gel (son auteur quitte le lobby,
+  // l'hôte la retire) ferait rejeter toute la phase 2, après que status est
+  // déjà passé à 'starting', sans retour possible. Une fois 'starting'
+  // atteint, plus aucune suppression n'est possible (règle de
+  // customMissions : lobby uniquement), donc ce pool-ci est stable. S'il est
+  // vide (mode 'custom' dont toutes les missions viennent de disparaître),
+  // on retombe sur le catalogue plutôt que de laisser la room bloquée, et
+  // missionMode enregistre ce mode réellement joué.
+  let playedMode = missionMode
+  let frozenPool = resolveMissionPool(playedMode, Object.values(frozenRoom.customMissions ?? {}))
+  if (frozenPool.length === 0) {
+    playedMode = 'fixed'
+    frozenPool = resolveMissionPool(playedMode, [])
+  }
+  const assignments = buildInitialAssignments(frozenRoom.players, frozenPool)
 
   // Écriture multi-chemin atomique unique : `startedAt`, `status: 'playing'`
   // et le `private/{code}/{uid}` de chaque joueur partent ensemble. Un
@@ -473,7 +517,7 @@ export async function startGame({ uid, code, missionMode = 'fixed' }) {
   const updates = {
     [`rooms/${code}/startedAt`]: Date.now(),
     [`rooms/${code}/status`]: 'playing',
-    [`rooms/${code}/missionMode`]: missionMode,
+    [`rooms/${code}/missionMode`]: playedMode,
   }
   for (const [playerUid, assignment] of Object.entries(assignments)) {
     updates[`private/${code}/${playerUid}/targetUid`] = assignment.targetUid
@@ -540,108 +584,107 @@ export async function declareKill({ code, killerUid }) {
   }
 }
 
+// Une seule écriture, toute la confirmation ou rien (limitation n°5 de
+// NOTES.md, spec appliquée au lot 3 de la sortie publique). Plus de
+// transaction : l'exclusivité vient de la règle claims/$victimUid, dont la
+// branche de suppression exige que le claim existe encore (`data.exists()`)
+// et que la victime meure dans cette même écriture. Deux confirmations
+// simultanées, une confirmation contre un refus ou contre une annulation :
+// la seconde écriture trouve le claim déjà parti et est rejetée en entier.
+//
+// Le journal des kills part dans la même écriture : sa règle lit le claim
+// d'avant l'écriture (root) pour vérifier le tueur et la mission, et
+// l'état d'après (newData) pour vérifier la mort. Plus de fenêtre où la
+// victime est morte sans ligne de journal, ni de journal falsifiable.
+// Délais avant chaque nouvelle tentative : le temps que le listener livre
+// l'état serveur qui a fait rejeter la précédente (claim à purger disparu).
+// Croissants, pour une connexion mobile lente.
+const CONFIRM_RETRY_DELAYS_MS = [300, 1000]
+const CONFIRM_ATTEMPTS = CONFIRM_RETRY_DELAYS_MS.length + 1
+
 export async function confirmKill({ code, victimUid }) {
-  const room = await getRoom(code)
-  if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
-  if (room.status !== 'playing') throw failure('ROOM_NOT_PLAYING', "La partie n’est pas en cours.")
-
-  const claim = room.claims?.[victimUid]
-  if (!claim || claim.status !== 'pending') {
-    throw failure('NO_PENDING_CLAIM', 'Aucun kill en attente de confirmation pour ce joueur.')
-  }
-  const { killerUid } = claim
-
-  // Seule course possible : deux confirmations concurrentes du même claim.
-  // Transaction bornée à claims/{victimUid} : si toujours 'pending', on la
-  // "consomme" en la supprimant atomiquement — ça réclame exclusivement le
-  // droit de traiter cette confirmation avant que le multi-chemin ci-dessous
-  // ne s'exécute. Pas de trou TOCTOU : personne d'autre ne peut plus
-  // consommer ce même claim une fois cette transaction validée.
-  const result = await runTransaction(ref(db, `rooms/${code}/claims/${victimUid}`), (current) => {
-    if (!current || current.status !== 'pending') return undefined
-    return null
-  })
-  if (!result.committed) {
-    throw failure('NO_PENDING_CLAIM', 'Aucun kill en attente de confirmation pour ce joueur.')
-  }
-
-  // targetUid/missionId de la victime vivent sous private/{code}/{victimUid}
-  // — lisibles ici car victimUid est censé être l'appelant lui-même (imposé
-  // par les rules : seul auth.uid === $uid peut lire son propre private/).
-  const victimPrivateSnapshot = await get(privateRef(code, victimUid))
-  const victimPrivate = victimPrivateSnapshot.exists()
-    ? victimPrivateSnapshot.val()
-    : { targetUid: null, missionId: null }
-
-  // Même logique que applyKillConfirmation (game/claims.js), portée sur les
-  // nouveaux chemins : le killer hérite littéralement et sans condition de
-  // la cible/mission pré-mort de la victime ; game over si cette cible
-  // pré-mort était le killer lui-même.
-  const gameOver = victimPrivate.targetUid === killerUid
-
-  const updates = {
-    [`rooms/${code}/players/${victimUid}/alive`]: false,
-    [`private/${code}/${victimUid}/targetUid`]: null,
-    [`private/${code}/${victimUid}/missionId`]: null,
-    [`private/${code}/${killerUid}/targetUid`]: gameOver ? null : victimPrivate.targetUid,
-    [`private/${code}/${killerUid}/missionId`]: gameOver ? null : victimPrivate.missionId,
-  }
-
-  // Purge des claims orphelins : tout claim où la victime maintenant morte
-  // était elle-même killerUid (un kill qu'elle avait déclaré avant de mourir,
-  // maintenant invalide). Basé sur l'instantané lu en tête de fonction — une
-  // fenêtre de course étroite et déjà assumée existe ici, comme documenté au
-  // plan pour ce lot.
-  for (const [otherVictimUid, otherClaim] of Object.entries(room.claims ?? {})) {
-    if (otherVictimUid === victimUid) continue // déjà consommé par la transaction ci-dessus
-    if (otherClaim.killerUid === victimUid) {
-      updates[`rooms/${code}/claims/${otherVictimUid}`] = null
+  for (let attempt = 0; attempt < CONFIRM_ATTEMPTS; attempt++) {
+    // Deux lectures indépendantes, servies par le cache des listeners.
+    const [room, victimPrivateSnapshot] = await Promise.all([getRoom(code), get(privateRef(code, victimUid))])
+    const claim = room?.claims?.[victimUid]
+    // Au nouvel essai, le claim disparu prime sur tout le reste : si l'autre
+    // onglet vient de confirmer le dernier kill, la partie est terminée, mais
+    // la vraie raison du rejet est que ce claim n'existe plus.
+    if (attempt > 0 && claim?.status !== 'pending') {
+      throw failure('NO_PENDING_CLAIM', 'Aucun kill en attente de confirmation pour ce joueur.')
     }
-  }
+    if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
+    if (room.status !== 'playing') throw failure('ROOM_NOT_PLAYING', "La partie n’est pas en cours.")
+    if (!claim || claim.status !== 'pending') {
+      throw failure('NO_PENDING_CLAIM', 'Aucun kill en attente de confirmation pour ce joueur.')
+    }
+    const { killerUid } = claim
 
-  // `winnerUid`.validate ne dépend plus de `status` précisément pour cette
-  // raison : au sein d'un même update() multi-chemin, un root.child(autre
-  // chemin du même batch) ne voit pas la nouvelle valeur de ce chemin frère
-  // en cours d'écriture (contrairement à newData.child(x) sur un seul
-  // set()/runTransaction()). Écrire status puis winnerUid en deux appels
-  // séparés évitait l'erreur de validation mais laissait une fenêtre où
-  // tous les joueurs voyaient brièvement "?  a gagné la partie" (status
-  // déjà 'finished', winnerUid pas encore arrivé) — un vrai défaut visible
-  // à chaque fin de partie, pas juste une fenêtre de déconnexion rare.
-  // deriveViewState.js ne bascule vers l'écran de fin que sur status ===
-  // 'finished' (jamais sur winnerUid seul), donc relâcher cette contrainte
-  // ne permet pas d'afficher un faux gagnant en cours de partie.
-  if (gameOver) {
-    updates[`rooms/${code}/status`] = 'finished'
-    updates[`rooms/${code}/winnerUid`] = killerUid
-  }
+    // targetUid/missionId de la victime : lisibles par elle seule, et
+    // vérifiés par la règle (le tueur doit recevoir exactement ceux-là).
+    const victimPrivate = victimPrivateSnapshot.exists()
+      ? victimPrivateSnapshot.val()
+      : { targetUid: null, missionId: null }
 
-  await update(ref(db), updates)
+    // Même logique que applyKillConfirmation (game/claims.js) : le tueur
+    // hérite littéralement de la cible et de la mission de la victime ; fin
+    // de partie si cette cible était le tueur lui-même.
+    const gameOver = victimPrivate.targetUid === killerUid
 
-  // Journal des kills : écriture séparée, best-effort, volontairement APRÈS
-  // le update() critique ci-dessus, jamais fusionnée dedans. Au sein d'un
-  // même update() multi-chemin, un root.child(autre chemin du même batch) ne
-  // voit pas la nouvelle valeur de ce chemin frère en cours d'écriture (même
-  // quirk que documenté juste au-dessus pour winnerUid/status) — donc le
-  // check `.../alive === false` de la règle kills/$victimUid verrait encore
-  // `true` si cette écriture était bundlée avec celle qui vient justement de
-  // passer alive à false, et ferait échouer TOUT le update() à chaque
-  // confirmation, pas seulement sous attaque. En la séparant, un échec ici
-  // (règle violée, réseau) dégrade seulement le résumé de fin de partie —
-  // jamais la confirmation du kill elle-même, déjà actée ci-dessus.
-  // `confirmedAt` utilise serverTimestamp() (pas Date.now()) car c'est le
-  // seul horodatage du projet comparé, pour un tri affiché, entre des valeurs
-  // écrites par les appareils de joueurs différents (chaque victime écrit sa
-  // propre entrée) — voir NOTES.md pour le détail de cette exception.
-  try {
-    await set(ref(db, `rooms/${code}/kills/${victimUid}`), {
-      killerUid,
-      victimUid,
-      missionId: claim.missionId,
-      confirmedAt: serverTimestamp(),
-    })
-  } catch (err) {
-    console.error("confirmKill : échec de l’écriture du journal des kills (non bloquant) :", err)
+    const updates = {
+      [`rooms/${code}/claims/${victimUid}`]: null,
+      [`rooms/${code}/players/${victimUid}/alive`]: false,
+      [`private/${code}/${victimUid}/targetUid`]: null,
+      [`private/${code}/${victimUid}/missionId`]: null,
+      [`private/${code}/${victimUid}/refusedByUid`]: null,
+      [`private/${code}/${killerUid}/targetUid`]: gameOver ? null : victimPrivate.targetUid,
+      [`private/${code}/${killerUid}/missionId`]: gameOver ? null : victimPrivate.missionId,
+      [`rooms/${code}/kills/${victimUid}`]: {
+        killerUid,
+        victimUid,
+        missionId: claim.missionId ?? null,
+        // serverTimestamp() : seul horodatage comparé entre appareils (tri
+        // du résumé de fin), et la règle exige l'heure du serveur.
+        confirmedAt: serverTimestamp(),
+      },
+    }
+
+    // Purge des claims que la victime avait elle-même déclarés, devenus sans
+    // objet. Seulement ceux encore présents dans l'état lu : purger un claim
+    // qui a déjà disparu fait rejeter toute l'écriture (mesuré, voir
+    // tests/rules/game-flow.test.mjs), d'où la seconde tentative plus bas si
+    // l'un d'eux disparaît entre cette lecture et l'écriture.
+    for (const [otherVictimUid, otherClaim] of Object.entries(room.claims ?? {})) {
+      if (otherVictimUid !== victimUid && otherClaim.killerUid === victimUid) {
+        updates[`rooms/${code}/claims/${otherVictimUid}`] = null
+      }
+    }
+
+    // Fin de partie dans la même écriture : la règle de status n'accepte
+    // 'finished' que de la victime de ce claim, quand sa cible était son
+    // tueur, et winnerUid seulement égal à ce tueur. Le signal de refus du
+    // gagnant n'a plus d'objet.
+    if (gameOver) {
+      updates[`rooms/${code}/status`] = 'finished'
+      updates[`rooms/${code}/winnerUid`] = killerUid
+      updates[`private/${code}/${killerUid}/refusedByUid`] = null
+    }
+
+    try {
+      await update(ref(db), updates)
+      return
+    } catch (err) {
+      if (!isPermissionDenied(err)) throw err
+      // Rejet : le claim a disparu (confirmé depuis un autre onglet, refusé,
+      // annulé, purgé), ou un claim à purger a disparu entre-temps. On laisse
+      // au listener le temps de livrer l'état serveur, puis on relit : sans
+      // claim en attente, c'est NO_PENDING_CLAIM ; sinon, nouvel essai avec
+      // une purge recalculée.
+      if (attempt === CONFIRM_ATTEMPTS - 1) {
+        throw failure('NO_PENDING_CLAIM', 'Aucun kill en attente de confirmation pour ce joueur.')
+      }
+      await new Promise((resolve) => setTimeout(resolve, CONFIRM_RETRY_DELAYS_MS[attempt]))
+    }
   }
 }
 
@@ -709,9 +752,11 @@ export async function refuseDeath({ code, victimUid }) {
   // lit private/*/missionId, donc rien n'impose l'ordre, mais le regroupement
   // donne l'atomicité : un refus rejeté (claim disparu, tueur changé) ne
   // touche jamais la mission, et un refus accepté la change toujours. La
-  // règle private/$uid (écriture ouverte aux membres de la room) l'autorise
-  // déjà. Contrepartie assumée, voir NOTES.md : c'est le client de la
-  // victime qui tire la mission que le tueur utilisera contre elle.
+  // règle private/$uid/missionId l'accepte précisément dans cette écriture
+  // (victime d'un claim de ce tueur, refus dépensé en même temps), et exige
+  // une mission existante. Contrepartie assumée, voir NOTES.md (limitation
+  // n°8) : c'est le client de la victime qui tire la mission que le tueur
+  // utilisera contre elle.
   try {
     await update(ref(db), {
       [`rooms/${code}/claims/${victimUid}`]: null,
@@ -757,10 +802,10 @@ export async function cancelKill({ code, killerUid }) {
   // « suppression » de la règle claims/$victimUid exige data.exists() et
   // relit le killerUid STOCKÉ. Si la victime a confirmé ou refusé entre-temps,
   // ou si le claim appartient désormais à un autre tueur (celui-ci est mort,
-  // son héritier a redéclaré), l'écriture est rejetée. Face à la transaction
-  // de confirmKill, un seul gagnant aussi : si l'annulation passe d'abord, la
-  // transaction est réexécutée sur null et abandonne d'elle-même. Vérifié en
-  // live, dans les deux ordres, par test-lot7-cancel-kill.mjs.
+  // son héritier a redéclaré), l'écriture est rejetée. Face à confirmKill
+  // (une seule écriture, sans transaction), même arbitrage : la seconde
+  // écriture trouve le claim parti et est rejetée en entier. Vérifié dans les
+  // deux ordres par tests/integration/races.test.mjs.
   try {
     await update(ref(db), { [`rooms/${code}/claims/${victimUid}`]: null })
   } catch (err) {

@@ -263,7 +263,7 @@ export function renderLobbyView(container, { room, uid }) {
       confirmLobbyAction(container, {
         subject: { kind: 'kick', id: playerUid },
         title: `Retirer ${pseudo}\u00a0?`,
-        message: `${pseudo} quittera le lobby, et ses missions personnalisées seront supprimées. Tant que la partie n’a pas commencé, cette personne pourra revenir avec le code.`,
+        message: `${pseudo} quittera le lobby et ne pourra plus revenir dans cette partie. Ses missions personnalisées seront supprimées.`,
         confirmLabel: 'Retirer',
         cancelLabel: 'Garder',
         action: () => kickPlayer({ uid, code: room.code, playerUid }),

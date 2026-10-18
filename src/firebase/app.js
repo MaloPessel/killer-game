@@ -36,7 +36,15 @@ const firebaseConfig = useEmulator ? emulatorConfig : {
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
 }
 
-export const app = useEmulator ? initializeApp(firebaseConfig, 'emulator') : initializeApp(firebaseConfig)
+// VITE_FIREBASE_EMULATOR_INSTANCE (tests d'intégration uniquement) : un nom
+// d'app par serveur Vite, pour faire jouer plusieurs vrais joueurs, chacun
+// avec sa propre identité et sa propre connexion, dans un même processus
+// (voir tests/integration/harness.mjs). Le registre des apps Firebase est
+// partagé par tout le processus, d'où un nom distinct par joueur.
+const emulatorAppName = import.meta.env.VITE_FIREBASE_EMULATOR_INSTANCE
+  ? `emulator-${import.meta.env.VITE_FIREBASE_EMULATOR_INSTANCE}`
+  : 'emulator'
+export const app = useEmulator ? initializeApp(firebaseConfig, emulatorAppName) : initializeApp(firebaseConfig)
 export const db = getDatabase(app)
 export const auth = getAuth(app)
 

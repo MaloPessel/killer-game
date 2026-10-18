@@ -39,6 +39,10 @@ function roomUnavailable() {
   return failure('ROOM_UNAVAILABLE', 'Code invalide ou partie déjà lancée.')
 }
 
+export async function isKickedFrom({ code, uid }) {
+  return readRoom(code)?.kicked?.[uid] === true
+}
+
 function assertValidPseudo(pseudo) {
   if (!pseudo) throw failure('PSEUDO_REQUIRED', 'Le pseudo ne peut pas être vide.')
   if (pseudo.length > MAX_PSEUDO_LENGTH) {
@@ -111,6 +115,7 @@ export async function joinRoom({ uid, pseudo, code }) {
   if (!isValidRoomCode(code)) throw roomUnavailable()
   const room = readRoom(code)
   if (room?.players[uid]) return { code }
+  if (room?.kicked?.[uid]) throw failure('KICKED', 'L’hôte t’a retiré de cette partie.')
   if (!room || room.status !== 'lobby') throw roomUnavailable()
   if (Object.keys(room.players).length >= MAX_PLAYERS) {
     throw failure('ROOM_FULL', `La partie est complète (${MAX_PLAYERS}\u00a0joueurs maximum).`)
@@ -147,6 +152,7 @@ export async function kickPlayer({ uid, code, playerUid }) {
   if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
   if (room.hostUid !== uid) throw failure('NOT_HOST', 'Seul l’hôte peut retirer un joueur.')
   if (playerUid === uid) throw failure('HOST_CANNOT_LEAVE', 'L’hôte ne peut pas quitter sa propre partie.')
+  if (room.status === 'lobby' && room.players[playerUid]) room.kicked = { ...room.kicked, [playerUid]: true }
   removePlayerFromLobby(room, playerUid)
 }
 
