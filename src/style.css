@@ -1013,3 +1013,36 @@ dialog.confirm-dialog::backdrop {
   border-color: var(--border);
   box-shadow: none;
 }
+
+/* Bandeau de connexion (connectionBanner.js) : région live toujours
+   présente, hors de #app, invisible tant qu'elle est vide. Collé en haut de
+   l'écran pendant une coupure, pour rester lisible quel que soit le
+   défilement. Papier étiquette et filet rouge d'alerte en bas, sans couleur
+   de fond criarde : c'est une situation, pas une action (le ruban reste aux
+   gestes, One Ribbon Rule). */
+.connection-banner {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  margin: 0;
+  padding: 10px 16px;
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  text-align: center;
+  color: var(--text-h);
+  background: var(--tag-bg);
+  border-bottom: 2px solid var(--danger);
+  box-shadow: var(--shadow);
+
+  &:empty {
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+  }
+}
+
+/* Écrans « partie introuvable / inaccessible / retiré » (messageScreen.js) :
+   un titre et une phrase, à la mesure du texte courant. */
+.message-screen-text {
+  max-width: 46ch;
+}

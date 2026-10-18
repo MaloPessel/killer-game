@@ -7,6 +7,7 @@ import { setStatusAnnouncement } from './statusAnnouncer.js'
 import { errorMessageFor } from '../errors/errorMessages.js'
 import { errorLineHtml, clearErrorLine, showErrorLine } from './errorLine.js'
 import { withTimeout } from './withTimeout.js'
+import { escapeHtml } from './escapeHtml.js'
 
 // Au-delà de ce délai, on traite une action confirmée par boîte
 // (confirmation, refus, annulation) comme bloquée plutôt que d'attendre
@@ -80,7 +81,8 @@ function clearGameError(container) {
  * boutons #confirm-kill-btn, #refuse-death-btn et #cancel-kill-btn ; ce qui
  * diffère entre eux est entièrement passé en paramètre, sans valeur par
  * défaut : clé et textes de la boîte, message de timeout, préfixe du
- * message d'erreur tardif, et cible du focus au retour.
+ * message d'erreur tardif et message dédié au claim disparu (le rejet
+ * tardif le plus courant), et cible du focus au retour.
  *
  * Tout l'état (realCall, dialogClosed) est local à CET appel : à appeler
  * une fois par clic, jamais mémorisé. Aucun état au niveau du module ni
@@ -103,6 +105,7 @@ async function runDialogAction({
   action,
   timeoutMessage,
   lateErrorPrefix,
+  lateClaimGoneMessage,
   returnFocusSelector,
 }) {
   // La vraie requête, mémorisée pour toute la durée de cette boîte plutôt
@@ -150,7 +153,14 @@ async function runDialogAction({
           // #game-error est absent si l'écran est déjà passé en 'dead' après
           // une confirmation : rien ne s'affiche alors, et c'est voulu,
           // l'élimination a bien eu lieu.
-          setGameError(container, `${lateErrorPrefix}${errorMessageFor(err)}`)
+          // Le cas typique d'un rejet tardif : le claim a disparu pendant que
+          // ce joueur était hors ligne (annulé, purgé, déjà tranché). On dit
+          // alors ce qui s'est passé et où il en est, plutôt que de préfixer
+          // le message générique de la couche de données.
+          setGameError(
+            container,
+            err?.code === 'NO_PENDING_CLAIM' ? lateClaimGoneMessage : `${lateErrorPrefix}${errorMessageFor(err)}`,
+          )
         })
       }
       return withTimeout(realCall, DIALOG_ACTION_TIMEOUT_MS, timeoutMessage)
@@ -350,6 +360,7 @@ export function renderGameView(container, { room, uid }) {
         action: () => confirmKill({ code: room.code, victimUid: uid }),
         timeoutMessage: CONFIRM_KILL_TIMEOUT_MESSAGE,
         lateErrorPrefix: "Ton élimination n’a pas pu être enregistrée : ",
+        lateClaimGoneMessage: 'Le kill a été annulé avant que ta confirmation arrive : tu es toujours en jeu.',
         // h1 : l'écran passe en 'dead' en cas de succès.
         returnFocusSelector: null,
       })
@@ -369,6 +380,7 @@ export function renderGameView(container, { room, uid }) {
         action: () => refuseDeath({ code: room.code, victimUid: uid }),
         timeoutMessage: REFUSE_DEATH_TIMEOUT_MESSAGE,
         lateErrorPrefix: "Ton refus n’a pas pu être enregistré : ",
+        lateClaimGoneMessage: 'Le kill a été annulé avant que ton refus arrive : tu es toujours en jeu, et ton refus n’a pas été utilisé.',
         // h1 : un refus réussi retire le bandeau, et ce bouton avec.
         returnFocusSelector: null,
       })
@@ -389,6 +401,7 @@ export function renderGameView(container, { room, uid }) {
         action: () => cancelKill({ code: room.code, killerUid: uid }),
         timeoutMessage: CANCEL_KILL_TIMEOUT_MESSAGE,
         lateErrorPrefix: "Ton annulation n’a pas pu être enregistrée : ",
+        lateClaimGoneMessage: 'L’accusation n’existait plus quand ton annulation est arrivée (ta cible avait répondu, ou tu l’avais déjà retirée ailleurs) : rien n’a changé.',
         // Jamais #declare-kill-btn : il déclare sans confirmation, et un
         // Entrée réflexe juste après avoir retiré l'accusation la relancerait
         // aussitôt. Ordre du document : une accusation contre moi apparue
@@ -399,10 +412,4 @@ export function renderGameView(container, { room, uid }) {
       })
     )
   }
-}
-
-function escapeHtml(str) {
-  const div = document.createElement('div')
-  div.textContent = str
-  return div.innerHTML
 }

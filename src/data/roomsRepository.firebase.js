@@ -248,6 +248,39 @@ export async function isKickedFrom({ code, uid }) {
   }
 }
 
+/**
+ * Rouvre le lobby après un lancement interrompu : l'hôte a perdu le réseau
+ * ou fermé son onglet entre la phase 1 de startGame ('lobby' → 'starting')
+ * et la phase 2 (attributions + 'playing'). Rien n'a été attribué, la phase 2
+ * étant une seule écriture tout ou rien, donc le retour en 'lobby' est sans
+ * perte. La règle de status ne l'accepte que de l'hôte et que depuis
+ * 'starting' : si la phase 2 a fini par arriver entre-temps, l'écriture est
+ * rejetée et la partie est bel et bien lancée.
+ */
+export async function reopenLobby({ uid, code }) {
+  const room = await getRoom(code)
+  if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
+  if (room.hostUid !== uid) throw failure('NOT_HOST', 'Seul l’hôte peut rouvrir le lobby.')
+  if (room.status === 'lobby') return
+  if (room.status !== 'starting') throw failure('ROOM_ALREADY_STARTED', 'La partie a déjà commencé.')
+  try {
+    await set(ref(db, `rooms/${code}/status`), 'lobby')
+  } catch (err) {
+    if (!isPermissionDenied(err)) throw err
+    throw failure('ROOM_ALREADY_STARTED', 'La partie a déjà commencé.')
+  }
+}
+
+/**
+ * État de la connexion au serveur, tel que le SDK le voit
+ * (`.info/connected`). `callback(true | false)` à chaque changement, la
+ * première fois dès l'abonnement. Faux au départ, tant que la première
+ * connexion n'est pas établie. Rend la fonction de désabonnement.
+ */
+export function subscribeToConnection(callback) {
+  return onValue(ref(db, '.info/connected'), (snapshot) => callback(snapshot.val() === true))
+}
+
 export async function leaveRoom({ uid, code }) {
   const room = await getRoom(code)
   if (!room) return
@@ -447,9 +480,10 @@ export async function startGame({ uid, code, missionMode = 'fixed' }) {
     throw failure('NOT_ENOUGH_PLAYERS', `Il faut au moins ${MIN_PLAYERS_TO_START} joueurs.`)
   }
 
-  // Vérifié avant la transition ci-dessous, jamais après : si on le vérifiait
-  // une fois `status` déjà passé à 'starting', un échec ici laisserait la room
-  // coincée en 'starting' pour de bon (aucun chemin de retour à 'lobby'). Basé
+  // Vérifié avant la transition ci-dessous : un échec ici laisse la room en
+  // 'lobby', sans rien à défaire (depuis le lot 4, un 'starting' abandonné
+  // peut être rouvert par l'hôte, voir reopenLobby, mais autant ne pas y
+  // entrer pour rien). Basé
   // sur l'instantané déjà lu — une mission soumise dans la toute petite fenêtre
   // avant la transition n'est simplement pas vue par resolveMissionPool, sans
   // conséquence pire qu'un pool légèrement en retard (cf. addCustomMission,
@@ -514,8 +548,15 @@ export async function startGame({ uid, code, missionMode = 'fixed' }) {
   // d'avant cette écriture — exactement celui de la phase 2. Une room lancée
   // avant l'existence de ce champ n'en a pas, et c'est accepté : le pool
   // retombe alors sur un repli dérivé des missions personnalisées.
+  //
+  // assignedCount : le nombre de joueurs réellement attribués. La règle de
+  // status exige qu'il égale playerCount (figé depuis la phase 1) dans cette
+  // même écriture. Elle rejette ainsi une phase 2 périmée, calculée avant une
+  // réouverture du lobby et une nouvelle inscription, qui laisserait le
+  // nouveau joueur sans cible (course ABA, revue de code du lot 4).
   const updates = {
     [`rooms/${code}/startedAt`]: Date.now(),
+    [`rooms/${code}/assignedCount`]: Object.keys(assignments).length,
     [`rooms/${code}/status`]: 'playing',
     [`rooms/${code}/missionMode`]: playedMode,
   }
@@ -523,7 +564,20 @@ export async function startGame({ uid, code, missionMode = 'fixed' }) {
     updates[`private/${code}/${playerUid}/targetUid`] = assignment.targetUid
     updates[`private/${code}/${playerUid}/missionId`] = assignment.missionId
   }
-  await update(ref(db), updates)
+  try {
+    await update(ref(db), updates)
+  } catch (err) {
+    // Phase 2 rejetée (incohérence, ou lobby rouvert entre-temps depuis un
+    // autre onglet) : on rend la room au lobby plutôt que de la laisser en
+    // 'starting', où cet onglet, qui croit avoir lancé, n'afficherait jamais
+    // la carte « Lancement interrompu ». Si elle n'est plus en 'starting',
+    // la règle refuse et il n'y a rien à faire.
+    await set(ref(db, `rooms/${code}/status`), 'lobby').catch(() => {})
+    if (isPermissionDenied(err)) {
+      throw failure('START_FAILED', 'Le lancement n’a pas abouti, la partie est revenue au lobby. Relance-la.')
+    }
+    throw err
+  }
 }
 
 export async function declareKill({ code, killerUid }) {
@@ -611,12 +665,12 @@ export async function confirmKill({ code, victimUid }) {
     // onglet vient de confirmer le dernier kill, la partie est terminée, mais
     // la vraie raison du rejet est que ce claim n'existe plus.
     if (attempt > 0 && claim?.status !== 'pending') {
-      throw failure('NO_PENDING_CLAIM', 'Aucun kill en attente de confirmation pour ce joueur.')
+      throw failure('NO_PENDING_CLAIM', 'Cette accusation n’existe plus\u00a0: elle a été annulée, ou tu y as déjà répondu.')
     }
     if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
     if (room.status !== 'playing') throw failure('ROOM_NOT_PLAYING', "La partie n’est pas en cours.")
     if (!claim || claim.status !== 'pending') {
-      throw failure('NO_PENDING_CLAIM', 'Aucun kill en attente de confirmation pour ce joueur.')
+      throw failure('NO_PENDING_CLAIM', 'Cette accusation n’existe plus\u00a0: elle a été annulée, ou tu y as déjà répondu.')
     }
     const { killerUid } = claim
 
@@ -681,7 +735,16 @@ export async function confirmKill({ code, victimUid }) {
       // claim en attente, c'est NO_PENDING_CLAIM ; sinon, nouvel essai avec
       // une purge recalculée.
       if (attempt === CONFIRM_ATTEMPTS - 1) {
-        throw failure('NO_PENDING_CLAIM', 'Aucun kill en attente de confirmation pour ce joueur.')
+        // Dernier essai rejeté : on ne conclut à un claim disparu que si
+        // c'est bien le cas. Sinon (claim toujours en attente, rejet pour
+        // une autre raison), le dire, plutôt que d'annoncer à la victime un
+        // kill « annulé » alors que l'accusation est toujours là.
+        await new Promise((resolve) => setTimeout(resolve, CONFIRM_RETRY_DELAYS_MS.at(-1)))
+        const latest = await getRoom(code)
+        if (latest?.claims?.[victimUid]?.status === 'pending') {
+          throw failure('CONFIRMATION_FAILED', 'Ta confirmation n’a pas pu être enregistrée. Réessaie dans un instant.')
+        }
+        throw failure('NO_PENDING_CLAIM', 'Cette accusation n’existe plus\u00a0: elle a été annulée, ou tu y as déjà répondu.')
       }
       await new Promise((resolve) => setTimeout(resolve, CONFIRM_RETRY_DELAYS_MS[attempt]))
     }
@@ -695,7 +758,7 @@ export async function refuseDeath({ code, victimUid }) {
 
   const claim = room.claims?.[victimUid]
   if (!claim || claim.status !== 'pending') {
-    throw failure('NO_PENDING_CLAIM', 'Aucun kill en attente de confirmation pour ce joueur.')
+    throw failure('NO_PENDING_CLAIM', 'Cette accusation n’existe plus\u00a0: elle a été annulée, ou tu y as déjà répondu.')
   }
   if (room.players?.[victimUid]?.deathRefusalUsed === true) {
     throw failure('DEATH_REFUSAL_ALREADY_USED', 'Tu as déjà utilisé ton unique refus.')
@@ -772,7 +835,7 @@ export async function refuseDeath({ code, victimUid }) {
     // remappage que joinRoom/declareKill plutôt que de laisser fuiter
     // l'erreur Firebase brute jusqu'à l'UI.
     if (err.code === 'PERMISSION_DENIED') {
-      throw failure('NO_PENDING_CLAIM', 'Aucun kill en attente de confirmation pour ce joueur.')
+      throw failure('NO_PENDING_CLAIM', 'Cette accusation n’existe plus\u00a0: elle a été annulée, ou tu y as déjà répondu.')
     }
     throw err
   }

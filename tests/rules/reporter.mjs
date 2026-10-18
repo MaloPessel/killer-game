@@ -1,4 +1,4 @@
-// Reporter de `npm run test:rules` (node:test, `--test-reporter`).
+// Reporter de `npm run test:rules` et `npm run test:integration` (node:test, `--test-reporter`).
 //
 // Le reporter `spec` affiche un test `todo` en échec avec la même croix
 // qu'un vrai échec : impossible de les distinguer d'un coup d'œil. Ici :
@@ -18,8 +18,11 @@ export default async function* rulesReporter(source) {
   const passingTodos = []
   const perFile = new Map()
   const suiteStack = []
+  // Titre du résumé selon la suite lancée : règles seules, ou intégration.
+  let sawNonRulesFile = false
 
   const fileStats = (file) => {
+    if (file && !file.includes('/tests/rules/')) sawNonRulesFile = true
     const key = file ? basename(file) : '(hors fichier)'
     if (!perFile.has(key)) perFile.set(key, { pass: 0, todo: 0, fail: 0 })
     return perFile.get(key)
@@ -71,7 +74,8 @@ export default async function* rulesReporter(source) {
   }
 
   const todoTotal = [...todosByLot.values()].reduce((sum, names) => sum + names.length, 0)
-  yield '\n── Résumé des règles ──────────────────────────────\n'
+  const title = sawNonRulesFile ? 'Résumé de l’intégration' : 'Résumé des règles'
+  yield `\n── ${title} ${'─'.repeat(Math.max(4, 48 - title.length))}\n`
   yield `  ✔ ${passed.length} test${passed.length > 1 ? 's' : ''} réussi${passed.length > 1 ? 's' : ''}\n`
   yield `  ○ ${todoTotal} todo restant${todoTotal > 1 ? 's' : ''} (trous connus ou comportements à venir, n'échouent pas la suite)\n`
   const lots = [...todosByLot.keys()].sort((a, b) => Number(a) - Number(b))

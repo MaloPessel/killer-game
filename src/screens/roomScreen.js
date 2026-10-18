@@ -1,5 +1,6 @@
 import { getPlayerUid } from '../identity/identity.js'
-import { subscribeToRoom, isKickedFrom } from '../data/index.js'
+import { subscribeToRoom, subscribeToConnection, isKickedFrom } from '../data/index.js'
+import { isRoutableRoomCode } from '../game/lobby.js'
 import { deriveViewState } from '../game/deriveViewState.js'
 import { renderLobbyView, resetLobbyState, isLeavingRoom } from './lobbyView.js'
 import { renderGameView, resetGameViewState } from './gameView.js'
@@ -10,13 +11,14 @@ import { closeConfirmDialog } from '../components/confirmDialog.js'
 import { setStatusAnnouncement } from './statusAnnouncer.js'
 import { syncDocumentTitle } from './documentTitle.js'
 import { navigate } from '../router.js'
+import { renderMessageScreen } from './messageScreen.js'
+import { watchConnection } from './connectionBanner.js'
 
 // Élément à focus en priorité quand la vue *change* pour arriver dans cet
 // état (sinon on retombe sur le h1 de l'écran). Uniquement pour les états
 // où un élément précis mérite l'attention immédiate du joueur.
 const FOCUS_TARGET_BY_STATE = {
   'awaiting-confirmation': '#confirm-kill-btn',
-  'not-found': '#room-not-found',
 }
 
 // Écran qui ouvre les boîtes de confirmation, par état. Une boîte reste
@@ -45,7 +47,18 @@ export function renderRoomScreen(container, code) {
   resetLobbyState()
   resetGameViewState()
 
+  // Code hors format (lien abîmé, ou caractères qu'une clé RTDB refuse,
+  // comme « . » ou « # », qui feraient lever ref()) : même écran qu'un code
+  // inconnu, sans rien demander à Firebase. Les anciens codes à 4
+  // caractères passent : leurs membres gardent l'accès à leur room (fin de
+  // partie, résumé), seules les inscriptions exigent le format à 6.
+  if (!isRoutableRoomCode(code)) {
+    renderAccessLost(container, code, { wasInRoom: false, kicked: false })
+    return () => {}
+  }
+
   let unsubscribe = null
+  let stopConnectionWatch = null
   let cancelled = false
   // null au départ : le premier état reçu (lobby/playing/...) est donc
   // toujours traité comme une transition et prend le focus une fois.
@@ -61,6 +74,10 @@ export function renderRoomScreen(container, code) {
     getPlayerUid()
       .then((uid) => {
         if (cancelled) return
+        // Bandeau de connexion tant que la room est affichée : c'est son
+        // listener qui ouvre la connexion, donc le seul endroit où son état
+        // a un sens (l'accueil ne se connecte pas à la base).
+        if (!stopConnectionWatch) stopConnectionWatch = watchConnection(subscribeToConnection)
         unsubscribe = subscribeToRoom(
           code,
           (room) => {
@@ -73,6 +90,8 @@ export function renderRoomScreen(container, code) {
             if (cancelled) return
             if (unsubscribe) unsubscribe()
             unsubscribe = null
+            if (stopConnectionWatch) stopConnectionWatch()
+            stopConnectionWatch = null
             if (isLeavingRoom()) {
               navigate('/')
               return
@@ -88,7 +107,7 @@ export function renderRoomScreen(container, code) {
             isKickedFrom({ code, uid })
               .catch(() => false)
               .then((kicked) => {
-                if (cancelled || !kicked || !container.querySelector('#room-unavailable')) return
+                if (cancelled || !kicked || !container.querySelector('#message-screen')) return
                 renderAccessLost(container, code, { wasInRoom, kicked })
               })
           },
@@ -110,6 +129,7 @@ export function renderRoomScreen(container, code) {
   return () => {
     cancelled = true
     if (unsubscribe) unsubscribe()
+    if (stopConnectionWatch) stopConnectionWatch()
   }
 }
 
@@ -124,35 +144,41 @@ export function renderRoomScreen(container, code) {
 function renderAccessLost(container, code, { wasInRoom, kicked }) {
   closeConfirmDialog()
   setStatusAnnouncement('')
-  const message = kicked
-    ? 'L’hôte t’a retiré de cette partie.'
-    : wasInRoom
-      ? 'Tu ne fais plus partie de cette partie (tu l’as peut-être quittée depuis un autre onglet).'
-      : `Code invalide ou partie déjà lancée (${escapeHtml(code)}).`
-  container.innerHTML = `
-    <section>
-      <p id="room-unavailable" role="alert" tabindex="-1">${message}</p>
-      <a href="#/" class="cta-link">Retour à l’accueil</a>
-    </section>
-  `
-  syncDocumentTitle(container, kicked ? 'Retiré de la partie' : wasInRoom ? 'Hors de la partie' : 'Partie inaccessible')
-  focusScreen(container, '#room-unavailable')
+  if (kicked) {
+    renderMessageScreen(container, {
+      title: 'Retiré de la partie',
+      message: 'L’hôte t’a retiré de cette partie.',
+    })
+  } else if (wasInRoom) {
+    renderMessageScreen(container, {
+      title: 'Hors de la partie',
+      message: 'Tu ne fais plus partie de cette partie (tu l’as peut-être quittée depuis un autre onglet).',
+    })
+  } else {
+    renderMessageScreen(container, {
+      title: 'Partie inaccessible',
+      message: `Code invalide ou partie déjà lancée (${readableCode(code)}). Vérifie le code auprès de la personne qui a créé la partie.`,
+    })
+  }
+}
+
+// Le code tel que le joueur l'a tapé ou reçu : le fragment d'URL arrive
+// encodé (« A%23B » pour « A#B »).
+function readableCode(code) {
+  try {
+    return decodeURIComponent(code)
+  } catch {
+    return code
+  }
 }
 
 function renderIdentityError(container, err, onRetry) {
-  container.innerHTML = `
-    <section>
-      <p id="identity-error" role="alert" tabindex="-1">
-        Impossible de vérifier ton identité de joueur. Vérifie ta connexion et réessaie.
-      </p>
-      <button id="identity-retry-btn">Réessayer</button>
-      <a href="#/" class="cta-link">Retour à l’accueil</a>
-    </section>
-  `
-  syncDocumentTitle(container, 'Erreur de connexion')
-  console.error('getPlayerUid() a échoué :', err)
-  focusScreen(container, '#identity-error')
-  container.querySelector('#identity-retry-btn').addEventListener('click', onRetry)
+  console.error('getPlayerUid() a échoué :', err)
+  renderMessageScreen(container, {
+    title: 'Connexion impossible',
+    message: 'Impossible de vérifier ton identité de joueur. Vérifie ta connexion, puis réessaie.',
+    retry: { label: 'Réessayer', onClick: onRetry },
+  })
 }
 
 /**
@@ -193,12 +219,14 @@ function renderForState(container, room, uid, code, previousState) {
 
   switch (state) {
     case 'not-found':
-      container.innerHTML = `
-        <section>
-          <p id="room-not-found" role="alert" tabindex="-1">Room "${escapeHtml(code)}" introuvable.</p>
-          <a href="#/" class="cta-link">Retour à l’accueil</a>
-        </section>
-      `
+      // Room purgée, ou joueur absent de la liste d'une partie lancée.
+      // Focus géré plus bas, comme pour les autres états : seulement au
+      // changement d'état, sinon rendu à l'élément qui l'avait.
+      renderMessageScreen(container, {
+        title: 'Partie introuvable',
+        message: `Cette partie (${code}) n’existe plus, ou tu n’en fais pas partie.`,
+        focus: false,
+      })
       break
     case 'lobby':
       renderLobbyView(container, { room, uid })
@@ -215,7 +243,7 @@ function renderForState(container, room, uid, code, previousState) {
       break
   }
 
-  syncDocumentTitle(container, state === 'not-found' ? 'Room introuvable' : undefined)
+  syncDocumentTitle(container)
 
   if (stateChanged) {
     focusScreen(container, FOCUS_TARGET_BY_STATE[state])
@@ -224,10 +252,4 @@ function renderForState(container, room, uid, code, previousState) {
   }
 
   return state
-}
-
-function escapeHtml(str) {
-  const div = document.createElement('div')
-  div.textContent = str
-  return div.innerHTML
 }

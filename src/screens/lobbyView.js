@@ -4,6 +4,7 @@ import {
   deleteCustomMission,
   leaveRoom,
   kickPlayer,
+  reopenLobby,
   MIN_PLAYERS_TO_START,
   MAX_MISSION_TEXT_LENGTH,
 } from '../data/index.js'
@@ -14,6 +15,7 @@ import { openConfirmDialog, closeConfirmDialog } from '../components/confirmDial
 import { focusScreen } from './screenFocus.js'
 import { navigate } from '../router.js'
 import { withTimeout } from './withTimeout.js'
+import { escapeHtml } from './escapeHtml.js'
 
 // Même délai que les boîtes de gameView.js, pour la même raison : une boîte
 // en vol bloque Annuler, et le SDK met les écritures hors ligne en file sans
@@ -45,6 +47,13 @@ let addMissionError = ''
 let lobbyError = ''
 let addMissionPending = false
 let startPending = false
+let reopenPending = false
+// Vrai entre le clic sur « Rouvrir le lobby » et le premier rendu du lobby
+// rouvert : c'est CE rendu qui pose le focus sur « Démarrer la partie ».
+// Attendre la fin de reopenLobby (l'accusé du serveur) laissait le focus sur
+// body pendant tout l'aller-retour : le SDK applique l'écriture localement,
+// le lobby est re-rendu aussitôt, et le bouton qui avait le focus disparaît.
+let focusStartAfterReopen = false
 // Vrai dès que le joueur confirme son départ : la lecture de la room lui est
 // alors retirée (il n'en est plus membre), et roomScreen.js doit le ramener
 // à l'accueil au lieu d'afficher « tu ne fais plus partie de la partie ».
@@ -71,6 +80,8 @@ export function resetLobbyState() {
   lobbyError = ''
   addMissionPending = false
   startPending = false
+  reopenPending = false
+  focusStartAfterReopen = false
   leavingRoom = false
   openLobbyDialog = null
 }
@@ -108,7 +119,19 @@ export function renderLobbyView(container, { room, uid }) {
   // possible (bouton retiré, pas pâli), ou pour les autres joueurs, l'ajout
   // reste le seul geste vif. Même bascule que #declare-kill-btn dans
   // gameView.js ; handlers et focus ciblent le bouton par son id.
-  const addIsSecondary = canStart
+  //
+  // Lancement interrompu : la room est restée en 'starting' alors que CET
+  // onglet ne lance rien (startPending faux), c'est-à-dire que l'hôte a perdu
+  // le réseau ou fermé son onglet entre les deux phases de startGame. Rien
+  // n'a été attribué ; l'hôte rouvre le lobby, puis relance. Dans l'onglet
+  // qui lance, 'starting' ne dure que le temps de la phase 2 et reste rendu
+  // comme le lobby habituel, bouton désactivé.
+  const startInterrupted = isHost && room.status === 'starting' && !startPending
+  // Ajouter, retirer ou supprimer n'est possible qu'en 'lobby' (règles). En
+  // 'starting', ces gestes sont masqués plutôt que proposés pour échouer,
+  // surtout quand un lancement interrompu y laisse la room longtemps.
+  const lobbyOpen = room.status === 'lobby'
+  const addIsSecondary = canStart || startInterrupted
 
   container.innerHTML = `
     <section id="lobby">
@@ -117,7 +140,7 @@ export function renderLobbyView(container, { room, uid }) {
         Code à partager
         <span class="room-code-tag room-code-tag--display">
           <span class="hole" aria-hidden="true"></span>
-          <span class="room-code"><span aria-hidden="true">${room.code}</span><span class="visually-hidden">${spellOut(room.code)}</span></span>
+          <span class="room-code"><span aria-hidden="true">${escapeHtml(room.code)}</span><span class="visually-hidden">${escapeHtml(spellOut(room.code))}</span></span>
         </span>
       </p>
 
@@ -132,7 +155,7 @@ export function renderLobbyView(container, { room, uid }) {
                   ${playerUid === room.hostUid ? '<span class="tag-chip">hôte</span>' : ''}
                   ${playerUid === uid ? '<span class="tag-chip tag-chip--self">toi</span>' : ''}
                   ${
-                    isHost && playerUid !== uid
+                    lobbyOpen && isHost && playerUid !== uid
                       ? `<button id="kick-${escapeHtml(playerUid)}" type="button" class="button-secondary row-action" data-kick-uid="${escapeHtml(playerUid)}">Retirer<span class="visually-hidden"> ${escapeHtml(player.pseudo)}</span></button>`
                       : ''
                   }
@@ -145,7 +168,7 @@ export function renderLobbyView(container, { room, uid }) {
 
       <div class="lobby-group">
         <h2>Missions personnalisées</h2>
-        <div class="paper-lift">
+        ${lobbyOpen ? `<div class="paper-lift">
           <form id="add-mission-form">
             <label>
               Ajouter une mission
@@ -154,13 +177,23 @@ export function renderLobbyView(container, { room, uid }) {
             <button id="add-mission-btn" type="submit"${addIsSecondary ? ' class="button-secondary"' : ''}${addMissionPending ? ' disabled' : ''}>Ajouter</button>
             ${errorLineHtml('add-mission-error', addMissionError)}
           </form>
-        </div>
+        </div>` : ''}
         <p>${missionCountLabel(customMissionCount)}</p>
-        ${isHost && customMissionCount > 0 ? hostMissionListHtml(customMissions, room.players) : ''}
+        ${lobbyOpen && isHost && customMissionCount > 0 ? hostMissionListHtml(customMissions, room.players) : ''}
       </div>
 
       ${
-        isHost
+        startInterrupted
+          ? `
+            <div class="paper-lift">
+              <form id="reopen-form" aria-labelledby="reopen-heading">
+                <h2 id="reopen-heading">Lancement interrompu</h2>
+                <p>Le lancement s’est arrêté avant de distribuer les cibles (connexion perdue ou onglet fermé). Personne n’a encore de cible : rouvre le lobby, puis relance la partie.</p>
+                <button id="reopen-lobby-btn" type="submit"${reopenPending ? ' disabled' : ''}>Rouvrir le lobby</button>
+              </form>
+            </div>
+          `
+          : isHost
           ? `
             <div class="paper-lift">
               <form id="start-form">
@@ -185,6 +218,8 @@ export function renderLobbyView(container, { room, uid }) {
               </form>
             </div>
           `
+          : room.status === 'starting'
+          ? '<p>L’hôte lance la partie…</p>'
           : `
             <p>En attente que l’hôte démarre la partie…</p>
             <button id="leave-btn" type="button" class="button-secondary leave-action">Quitter la partie</button>
@@ -197,13 +232,25 @@ export function renderLobbyView(container, { room, uid }) {
 
   // Valeur posée par le DOM plutôt que par un attribut value="…" du gabarit :
   // aucun échappement d'attribut à gérer pour un texte libre.
-  const missionInput = container.querySelector('#mission-text')
-  missionInput.value = missionDraft
-  missionInput.addEventListener('input', () => {
-    missionDraft = missionInput.value
-  })
+  // Premier rendu du lobby rouvert (voir focusStartAfterReopen). Posé ici,
+  // pendant le rendu : roomScreen.js tente ensuite de rendre le focus au
+  // bouton qui l'avait avant, « Rouvrir le lobby », qui n'existe plus, et
+  // n'y touche donc pas.
+  if (focusStartAfterReopen && lobbyOpen) {
+    focusStartAfterReopen = false
+    focusStartButton(container)
+  }
 
-  container.querySelector('#add-mission-form').addEventListener('submit', async (event) => {
+  // Absent hors du lobby ouvert (voir lobbyOpen).
+  const missionInput = container.querySelector('#mission-text')
+  if (missionInput) {
+    missionInput.value = missionDraft
+    missionInput.addEventListener('input', () => {
+      missionDraft = missionInput.value
+    })
+  }
+
+  container.querySelector('#add-mission-form')?.addEventListener('submit', async (event) => {
     event.preventDefault()
     if (addMissionPending) return
     addMissionError = ''
@@ -310,9 +357,32 @@ export function renderLobbyView(container, { room, uid }) {
     if (confirmed) navigate('/')
   })
 
-  if (isHost) {
-    const startForm = container.querySelector('#start-form')
+  container.querySelector('#reopen-form')?.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    if (reopenPending) return
+    lobbyError = ''
+    clearErrorLine(container, 'lobby-error')
+    reopenPending = true
+    focusStartAfterReopen = true
+    event.target.querySelector('#reopen-lobby-btn').disabled = true
+    try {
+      await reopenLobby({ uid, code: room.code })
+      // Aucun rendu du lobby rouvert n'a eu lieu (room déjà en 'lobby', rien
+      // n'a été écrit) : on pose le focus maintenant.
+      if (focusStartAfterReopen) focusStartButton(container)
+    } catch (err) {
+      focusStartAfterReopen = false
+      lobbyError = errorMessageFor(err)
+      showErrorLine(container, 'lobby-error', lobbyError)
+    } finally {
+      reopenPending = false
+      const currentBtn = container.querySelector('#reopen-lobby-btn')
+      if (currentBtn) currentBtn.disabled = false
+    }
+  })
 
+  const startForm = container.querySelector('#start-form')
+  if (startForm) {
     startForm.addEventListener('change', (event) => {
       if (event.target.name === 'missionMode') {
         selectedMissionMode = event.target.value
@@ -340,6 +410,14 @@ export function renderLobbyView(container, { room, uid }) {
       }
     })
   }
+}
+
+// Le geste suivant après la réouverture : relancer la partie, ou le h1 si
+// le démarrage n'est pas possible (focusScreen y retombe seul). Pas de
+// liste « bouton, h1 » : querySelector rendrait le premier dans l'ordre du
+// document, c'est-à-dire le h1.
+function focusStartButton(container) {
+  focusScreen(container, '#start-btn:not([disabled])')
 }
 
 /**
@@ -423,10 +501,4 @@ function missionCountLabel(count) {
   if (count === 0) return 'Aucune mission personnalisée ajoutée pour l’instant.'
   if (count === 1) return '1 mission personnalisée ajoutée.'
   return `${count} missions personnalisées ajoutées.`
-}
-
-function escapeHtml(str) {
-  const div = document.createElement('div')
-  div.textContent = str
-  return div.innerHTML
 }

@@ -138,6 +138,21 @@ function removePlayerFromLobby(room, playerUid) {
   writeRoom(room)
 }
 
+// Pas d'état 'starting' en local (startGame y est une seule écriture) :
+// seul le lobby déjà ouvert est un succès.
+export async function reopenLobby({ uid, code }) {
+  const room = readRoom(code)
+  if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
+  if (room.hostUid !== uid) throw failure('NOT_HOST', 'Seul l’hôte peut rouvrir le lobby.')
+  if (room.status !== 'lobby') throw failure('ROOM_ALREADY_STARTED', 'La partie a déjà commencé.')
+}
+
+// Toujours connecté : pas de serveur en local.
+export function subscribeToConnection(callback) {
+  queueMicrotask(() => callback(true))
+  return () => {}
+}
+
 export async function leaveRoom({ uid, code }) {
   const room = readRoom(code)
   if (!room) return
@@ -267,7 +282,7 @@ export async function confirmKill({ code, victimUid }) {
 
   const claim = room.claims[victimUid]
   if (!claim || claim.status !== 'pending') {
-    throw failure('NO_PENDING_CLAIM', 'Aucun kill en attente de confirmation pour ce joueur.')
+    throw failure('NO_PENDING_CLAIM', 'Cette accusation n’existe plus\u00a0: elle a été annulée, ou tu y as déjà répondu.')
   }
 
   const nextRoom = applyKillConfirmation(room, victimUid)
@@ -283,7 +298,7 @@ export async function refuseDeath({ code, victimUid }) {
 
   const claim = room.claims[victimUid]
   if (!claim || claim.status !== 'pending') {
-    throw failure('NO_PENDING_CLAIM', 'Aucun kill en attente de confirmation pour ce joueur.')
+    throw failure('NO_PENDING_CLAIM', 'Cette accusation n’existe plus\u00a0: elle a été annulée, ou tu y as déjà répondu.')
   }
   if (room.players[victimUid].deathRefusalUsed === true) {
     throw failure('DEATH_REFUSAL_ALREADY_USED', 'Tu as déjà utilisé ton unique refus.')

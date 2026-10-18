@@ -12,6 +12,8 @@
 // clearErrorLine() remet le rôle avant la prochaine tentative, pour que le
 // message suivant soit annoncé.
 
+import { escapeHtml } from './escapeHtml.js'
+
 export function errorLineHtml(id, text) {
   return text
     ? `<p id="${id}" class="error-line">${escapeHtml(text)}</p>`
@@ -31,10 +33,4 @@ export function clearErrorLine(container, id) {
 export function showErrorLine(container, id, text) {
   const el = container.querySelector(`#${id}`)
   if (el) el.textContent = text
-}
-
-function escapeHtml(str) {
-  const div = document.createElement('div')
-  div.textContent = str
-  return div.innerHTML
 }

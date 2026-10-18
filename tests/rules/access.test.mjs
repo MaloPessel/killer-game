@@ -24,7 +24,7 @@ function fullRoom(status) {
 
 const ROOM_FIELDS = [
   'code', 'hostUid', 'status', 'createdAt', 'playerCount', 'players', 'customMissions',
-  'claims', 'kills', 'startedAt', 'winnerUid', 'missionMode', 'kicked', 'lastKickedUid',
+  'claims', 'kills', 'startedAt', 'winnerUid', 'missionMode', 'kicked', 'lastKickedUid', 'assignedCount',
 ]
 
 describe('lecture : parcours légitimes', () => {

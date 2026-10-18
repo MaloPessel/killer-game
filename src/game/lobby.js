@@ -16,6 +16,16 @@ export function isValidRoomCode(code) {
   return typeof code === 'string' && ROOM_CODE_PATTERN.test(code)
 }
 
+// Codes à 4 caractères des rooms créées avant la sortie publique : plus
+// aucune inscription possible (joinRoom exige isValidRoomCode), mais leurs
+// membres peuvent toujours les rouvrir par leur lien.
+const LEGACY_ROOM_CODE_PATTERN = new RegExp(`^[${ROOM_CODE_ALPHABET}]{4}$`)
+
+/** Code acceptable dans une URL de room : actuel, ou ancien format. */
+export function isRoutableRoomCode(code) {
+  return isValidRoomCode(code) || (typeof code === 'string' && LEGACY_ROOM_CODE_PATTERN.test(code))
+}
+
 // 32⁶ ≈ 1,07 milliard de codes, tirés avec crypto plutôt que Math.random :
 // un code est le seul secret qui sépare un inconnu d'une room. 32 divise 256,
 // donc `octet % 32` reste uniforme, sans biais de modulo.

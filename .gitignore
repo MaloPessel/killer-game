@@ -31,3 +31,5 @@ dist-ssr
 CLAUDE.md
 PRODUCT.md
 DESIGN.md
+# Captures des scénarios navigateur (npm run test:e2e)
+tests/e2e/.shots/

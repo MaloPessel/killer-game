@@ -93,6 +93,7 @@ describe('C5 : création bornée', () => {
       missionMode: 'fixed',
       kicked: { [P2]: true },
       lastKickedUid: P2,
+      assignedCount: 1,
     }
     for (const [field, value] of Object.entries(extras)) {
       await expectOnlyVariantRejected((p) => { p[`rooms/${CODE6}`][field] = value })
@@ -155,8 +156,9 @@ describe('délai de 30 s entre deux créations', () => {
 })
 
 describe('lancement en deux phases', () => {
-  const phase2 = () => ({
+  const phase2 = (assignedCount = 3) => ({
     [`rooms/${CODE}/startedAt`]: Date.now(),
+    [`rooms/${CODE}/assignedCount`]: assignedCount,
     [`rooms/${CODE}/status`]: 'playing',
     [`rooms/${CODE}/missionMode`]: 'fixed',
     [`private/${CODE}/${HOST}/targetUid`]: P2,
@@ -190,6 +192,23 @@ describe('lancement en deux phases', () => {
     await assertSucceeds(as(HOST).ref().update(phase2()))
   })
 
+  test('la phase 2 doit attribuer exactement autant de joueurs que le compteur', async () => {
+    await seed(lobbyRoom({ status: 'starting' }))
+    await assertFails(as(HOST).ref().update(phase2(2)))
+    const missing = phase2()
+    delete missing[`rooms/${CODE}/assignedCount`]
+    await assertFails(as(HOST).ref().update(missing))
+    await assertSucceeds(as(HOST).ref().update(phase2(3)))
+  })
+
+  test('assignedCount ne s’écrit qu’en phase 2, une seule fois', async () => {
+    await seed(lobbyRoom())
+    await assertFails(as(HOST).ref(`rooms/${CODE}/assignedCount`).set(3))
+    await seed(playingRoom({ room: { assignedCount: 3 } }))
+    await assertFails(as(HOST).ref(`rooms/${CODE}/assignedCount`).set(3))
+    await assertFails(as(HOST).ref(`rooms/${CODE}/assignedCount`).remove())
+  })
+
   test('missionMode : valeur invalide refusée', async () => {
     await seed(lobbyRoom({ status: 'starting' }))
     await assertFails(as(HOST).ref(`rooms/${CODE}/missionMode`).set('xyz'))
@@ -207,7 +226,81 @@ describe('lancement en deux phases', () => {
   })
 })
 
-describe('C1 : status ne peut être ni supprimé ni remis en lobby', () => {
+describe('lancement interrompu : l’hôte rouvre le lobby depuis starting', () => {
+  test("l'hôte repasse de 'starting' à 'lobby'", async () => {
+    await seed(lobbyRoom({ status: 'starting' }))
+    await assertSucceeds(as(HOST).ref(`rooms/${CODE}/status`).set('lobby'))
+  })
+
+  test('personne d’autre ne le fait', async () => {
+    await seed(lobbyRoom({ status: 'starting' }))
+    await assertFails(as(P2).ref(`rooms/${CODE}/status`).set('lobby'))
+    await assertFails(as(STRANGER).ref(`rooms/${CODE}/status`).set('lobby'))
+  })
+
+  test("seulement depuis 'starting' : jamais d'une partie lancée ou terminée", async () => {
+    await seed(playingRoom())
+    await assertFails(as(HOST).ref(`rooms/${CODE}/status`).set('lobby'))
+    await seed(playingRoom({ room: { status: 'finished', winnerUid: HOST } }))
+    await assertFails(as(HOST).ref(`rooms/${CODE}/status`).set('lobby'))
+  })
+
+  test('ABA : une ancienne phase 2, calculée avant une nouvelle inscription, est rejetée après la relance', async () => {
+    // L'onglet A de l'hôte a calculé sa phase 2 pour 3 joueurs, puis est
+    // resté bloqué ; l'hôte rouvre le lobby depuis l'onglet B, un 4e joueur
+    // rejoint, B relance (status de nouveau 'starting'). La phase 2 de A
+    // arrive alors : elle oublierait le 4e joueur, et assignedCount la trahit.
+    await seed(lobbyRoom({ status: 'starting' }))
+    await assertSucceeds(as(HOST).ref(`rooms/${CODE}/status`).set('lobby'))
+    await assertSucceeds(as(STRANGER).ref().update({
+      [`rooms/${CODE}/players/${STRANGER}`]: { pseudo: 'Quatre', alive: true, joinedAt: { '.sv': 'timestamp' } },
+      [`rooms/${CODE}/playerCount`]: 4,
+    }))
+    await assertSucceeds(as(HOST).ref(`rooms/${CODE}/status`).set('starting'))
+    const stalePhase2 = {
+      [`rooms/${CODE}/startedAt`]: Date.now(),
+      [`rooms/${CODE}/assignedCount`]: 3,
+      [`rooms/${CODE}/status`]: 'playing',
+      [`rooms/${CODE}/missionMode`]: 'fixed',
+      [`private/${CODE}/${HOST}/targetUid`]: P2,
+      [`private/${CODE}/${HOST}/missionId`]: 'compliment',
+      [`private/${CODE}/${P2}/targetUid`]: P3,
+      [`private/${CODE}/${P2}/missionId`]: 'selfie',
+      [`private/${CODE}/${P3}/targetUid`]: HOST,
+      [`private/${CODE}/${P3}/missionId`]: 'handshake',
+    }
+    await assertFails(as(HOST).ref().update(stalePhase2))
+    // Témoin : la phase 2 de B, qui compte 4 joueurs, passe.
+    await assertSucceeds(as(HOST).ref().update({
+      ...stalePhase2,
+      [`rooms/${CODE}/assignedCount`]: 4,
+      [`private/${CODE}/${P3}/targetUid`]: STRANGER,
+      [`private/${CODE}/${STRANGER}/targetUid`]: HOST,
+      [`private/${CODE}/${STRANGER}/missionId`]: 'song',
+    }))
+  })
+
+  test('une phase 2 arrivée après la réouverture est rejetée en entier', async () => {
+    await seed(lobbyRoom({ status: 'starting' }))
+    await assertSucceeds(as(HOST).ref(`rooms/${CODE}/status`).set('lobby'))
+    await assertFails(
+      as(HOST).ref().update({
+        [`rooms/${CODE}/startedAt`]: Date.now(),
+        [`rooms/${CODE}/assignedCount`]: 3,
+        [`rooms/${CODE}/status`]: 'playing',
+        [`rooms/${CODE}/missionMode`]: 'fixed',
+        [`private/${CODE}/${HOST}/targetUid`]: P2,
+        [`private/${CODE}/${HOST}/missionId`]: 'compliment',
+        [`private/${CODE}/${P2}/targetUid`]: P3,
+        [`private/${CODE}/${P2}/missionId`]: 'selfie',
+        [`private/${CODE}/${P3}/targetUid`]: HOST,
+        [`private/${CODE}/${P3}/missionId`]: 'handshake',
+      }),
+    )
+  })
+})
+
+describe('C1 : status ne peut être ni supprimé, ni remis en lobby hors de la réouverture par l’hôte', () => {
   test("un inconnu ne supprime pas le status d'une partie en cours", async () => {
     await seed(playingRoom())
     await assertFails(as(STRANGER).ref(`rooms/${CODE}/status`).remove())
