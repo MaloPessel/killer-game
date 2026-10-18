@@ -380,6 +380,13 @@ button {
     opacity: 0.5;
     cursor: not-allowed;
   }
+  /* Envoi en cours (« Création… ») : le libellé dit ce qui se passe et doit
+     rester lisible, ce que l'opacité de :disabled ne permet pas (2,3:1 ;
+     4,8:1 à 0,8 sur la carte). */
+  &[aria-busy='true']:disabled {
+    opacity: 0.8;
+    cursor: progress;
+  }
 }
 
 /* Action pas encore possible (démarrer sans assez de joueurs) : le ruban
@@ -905,6 +912,18 @@ form > .error-line:empty,
 #home form {
   margin: 0;
   position: relative;
+}
+
+/* Petites lignes légales (mention reCAPTCHA, recaptchaNotice.js) : posées
+   sur le kraft sous les deux cartes, sans carte à elles, comme le texte
+   imprimé au dos d'un colis. Couleur du corps, pas atténuée : sur le kraft,
+   un ton plus pâle tomberait sous 4,5:1. */
+.fine-print {
+  margin-top: 28px;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: var(--text);
+  max-width: 60ch;
 }
 
 /* Étiquette-ficelle : le code de room pend comme une étiquette-cadeau. */

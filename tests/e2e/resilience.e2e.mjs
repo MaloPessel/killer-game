@@ -68,6 +68,45 @@ try {
   }
   await visitor.page.screenshot({ path: `${SHOTS}/message-screen-390.png`, fullPage: true })
 
+  // Accueil sur un réseau lent : boutons occupés pendant l'envoi, puis
+  // rétablis sur erreur, focus compris. Les requêtes Auth (émulateur) sont
+  // retenues 1,5 s : la connexion anonyme a lieu au premier envoi, d'où un
+  // joueur neuf pour chaque bouton (au second envoi, elle est déjà faite).
+  // Sans App Check (le cas de la prod) : pas de mention reCAPTCHA.
+  const slowPlayer = async (name) => {
+    const p = await player(name)
+    await p.context.route('http://127.0.0.1:9099/**', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+      await route.continue().catch(() => {})
+    })
+    return p
+  }
+  const slowNet = await slowPlayer('Lent')
+  check('sans App Check : pas de mention reCAPTCHA', (await slowNet.page.locator('#recaptcha-notice').count()) === 0)
+  const buttonState = (page, form) =>
+    page.locator(`#${form} button[type=submit]`).evaluate((b) => ({ text: b.textContent, busy: b.getAttribute('aria-busy'), disabled: b.disabled }))
+  await slowNet.page.fill('#join-form input[name=pseudo]', 'Lent')
+  await slowNet.page.fill('#join-form input[name=code]', 'ZZZZZZ')
+  await slowNet.page.focus('#join-form button[type=submit]')
+  await slowNet.page.keyboard.press('Enter')
+  const joining = await buttonState(slowNet.page, 'join-form')
+  check('rejoindre : « Connexion… », aria-busy, désactivé', joining.text === 'Connexion…' && joining.busy === 'true' && joining.disabled, JSON.stringify(joining))
+  await slowNet.page.waitForFunction(() => document.querySelector('#join-error').textContent.trim() !== '', null, { timeout: 15000 })
+  const afterError = await buttonState(slowNet.page, 'join-form')
+  check('rejoindre : bouton rétabli après l’erreur', afterError.text === 'Rejoindre' && afterError.busy === null && !afterError.disabled, JSON.stringify(afterError))
+  const refocused = await slowNet.page.evaluate(() => document.activeElement === document.querySelector('#join-form button[type=submit]'))
+  check('rejoindre : le focus revient sur le bouton après l’erreur', refocused)
+  await slowNet.context.close()
+  const slowCreator = await slowPlayer('Lente')
+  await slowCreator.page.fill('#create-form input[name=pseudo]', 'Lente')
+  await slowCreator.page.click('#create-form button[type=submit]')
+  const creating = await buttonState(slowCreator.page, 'create-form')
+  check('créer : « Création… », aria-busy, désactivé', creating.text === 'Création…' && creating.busy === 'true' && creating.disabled, JSON.stringify(creating))
+  await slowCreator.page.screenshot({ path: `${SHOTS}/home-busy-390.png` })
+  await slowCreator.page.waitForSelector('#lobby', { timeout: 15000 })
+  check('créer : la room s’ouvre après l’attente', true)
+  await slowCreator.context.close()
+
   const players = []
   for (const name of ['Camille', 'Dominique', 'Sacha']) players.push(await player(name))
   const [host, p2, p3] = players

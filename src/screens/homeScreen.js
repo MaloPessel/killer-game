@@ -3,6 +3,7 @@ import { createRoom, joinRoom, MAX_PSEUDO_LENGTH } from '../data/index.js'
 import { ROOM_CODE_LENGTH } from '../game/lobby.js'
 import { navigate } from '../router.js'
 import { errorMessageFor } from '../errors/errorMessages.js'
+import { recaptchaNoticeHtml } from './recaptchaNotice.js'
 
 // Reformulations propres à l'accueil, pour un joueur qui tape un pseudo ou
 // un code, prioritaires sur le message de la couche de données. Les erreurs
@@ -69,6 +70,7 @@ export function renderHomeScreen(container) {
           <p id="join-error" class="error-line" role="alert"></p>
         </form>
       </div>
+      ${recaptchaNoticeHtml()}
     </section>
   `
 
@@ -79,15 +81,14 @@ export function renderHomeScreen(container) {
     const pseudo = form.elements.pseudo.value.trim()
     if (!pseudo) return showFormError(form, HOME_ERROR_MESSAGES.PSEUDO_REQUIRED, 'pseudo', { focus: true })
 
-    const submitBtn = form.querySelector('button[type="submit"]')
-    submitBtn.disabled = true
+    const done = setBusy(form, 'Création…')
     try {
       const uid = await getPlayerUid()
       const { code } = await createRoom({ uid, pseudo })
       navigate(`/room/${code}`)
     } catch (err) {
+      done()
       showFormError(form, errorMessageFor(err, HOME_ERROR_MESSAGES), FIELD_BY_ERROR_CODE[err.code])
-      submitBtn.disabled = false
     }
   })
 
@@ -100,17 +101,38 @@ export function renderHomeScreen(container) {
     if (!pseudo) return showFormError(form, HOME_ERROR_MESSAGES.PSEUDO_REQUIRED, 'pseudo', { focus: true })
     if (!code) return showFormError(form, CODE_REQUIRED_MESSAGE, 'code', { focus: true })
 
-    const submitBtn = form.querySelector('button[type="submit"]')
-    submitBtn.disabled = true
+    const done = setBusy(form, 'Connexion…')
     try {
       const uid = await getPlayerUid()
       await joinRoom({ uid, pseudo, code })
       navigate(`/room/${code}`)
     } catch (err) {
+      done()
       showFormError(form, errorMessageFor(err, HOME_ERROR_MESSAGES), FIELD_BY_ERROR_CODE[err.code])
-      submitBtn.disabled = false
     }
   })
+}
+
+// Bouton occupé pendant l'envoi : désactivé (pas de double envoi), libellé
+// qui dit ce qui se passe, aria-busy. L'attente peut durer : réseau lent, ou
+// jusqu'à 5 s quand reCAPTCHA ne répond pas (firebase/appCheck.js). Rend la
+// fonction qui rétablit le bouton, appelée sur erreur seulement : en cas de
+// succès, l'écran est remplacé. Le bouton occupe toute la largeur de sa
+// carte, donc le libellé plus court ne décale rien. Désactiver le bouton qui
+// a le focus le fait tomber sur body : il lui est rendu au rétablissement,
+// pour qu'un joueur au clavier reprenne là où il était.
+function setBusy(form, busyLabel) {
+  const button = form.querySelector('button[type="submit"]')
+  const label = button.textContent
+  button.disabled = true
+  button.setAttribute('aria-busy', 'true')
+  button.textContent = busyLabel
+  return () => {
+    button.disabled = false
+    button.removeAttribute('aria-busy')
+    button.textContent = label
+    if (!document.activeElement || document.activeElement === document.body) button.focus()
+  }
 }
 
 function resetFormError(form) {

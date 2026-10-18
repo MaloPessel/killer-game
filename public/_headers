@@ -6,19 +6,27 @@
 # CSP, source par source :
 # - script-src : nos scripts, plus l'hôte Realtime Database pour le repli en
 #   long-polling (le SDK y charge des scripts JSONP quand les websockets sont
-#   bloqués) ;
+#   bloqués), et les scripts reCAPTCHA d'App Check (enterprise.js sur
+#   www.google.com, qui charge à son tour sa version sur www.gstatic.com) ;
 # - connect-src : websocket et HTTPS vers Realtime Database (tous les hôtes
 #   de la région, prod et staging compris, et ceux vers lesquels le serveur
-#   peut rediriger), et l'API d'authentification anonyme (identitytoolkit,
-#   securetoken) ;
+#   peut rediriger : la preview a été vue sur un hôte interne
+#   s-gke-….europe-west1.firebasedatabase.app), l'API d'authentification
+#   anonyme (identitytoolkit, securetoken), l'échange du jeton App Check
+#   (content-firebaseappcheck), et un fetch de reCAPTCHA Enterprise vers
+#   www.google.com/recaptcha/enterprise/clr (absent de la doc de Google,
+#   relevé en chargeant le vrai script sous cette CSP) ;
 # - frame-src : l'iframe de déconnexion du long-polling, servie par l'hôte
-#   Realtime Database ;
+#   Realtime Database, et l'iframe invisible de reCAPTCHA (www.google.com,
+#   recaptcha.google.com en repli selon la doc de Google) ;
 # - font-src 'self' data: : polices auto-hébergées ; Vite inline les plus
 #   petits sous-ensembles d'Unbounded en data: dans le CSS (repéré par le test) ;
 # - style-src 'self' : aucun style en ligne dans l'app.
-# App Check (reCAPTCHA Enterprise) demandera d'ajouter ses propres hôtes.
+# Les hôtes reCAPTCHA et App Check sont là pour tous les contextes, même
+# quand App Check est inactif (pas de VITE_RECAPTCHA_SITE_KEY) : _headers ne
+# varie pas selon le contexte Netlify.
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self' https://*.europe-west1.firebasedatabase.app; connect-src 'self' https://*.europe-west1.firebasedatabase.app wss://*.europe-west1.firebasedatabase.app https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; frame-src https://*.europe-west1.firebasedatabase.app; img-src 'self' data:; font-src 'self' data:; style-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://*.europe-west1.firebasedatabase.app https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/; connect-src 'self' https://*.europe-west1.firebasedatabase.app wss://*.europe-west1.firebasedatabase.app https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://content-firebaseappcheck.googleapis.com https://www.google.com/recaptcha/; frame-src https://*.europe-west1.firebasedatabase.app https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; img-src 'self' data:; font-src 'self' data:; style-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()

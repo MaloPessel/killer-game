@@ -1,6 +1,7 @@
 import { initializeApp } from 'firebase/app'
 import { getDatabase, connectDatabaseEmulator, forceLongPolling } from 'firebase/database'
 import { initializeAuth, browserLocalPersistence, indexedDBLocalPersistence, connectAuthEmulator } from 'firebase/auth'
+import { startAppCheck } from './appCheck.js'
 
 // Point d'initialisation unique du SDK Firebase : `data/roomsRepository.firebase.js`
 // et `identity/identity.js` importent `db`/`auth` d'ici plutôt que d'appeler
@@ -38,6 +39,9 @@ const emulatorConfig = {
   authDomain: `${EMULATOR_PROJECT_ID}.firebaseapp.com`,
   databaseURL: `https://${EMULATOR_PROJECT_ID}-default-rtdb.firebaseio.com`,
   projectId: EMULATOR_PROJECT_ID,
+  // Factice : seul App Check s'en sert (URL d'échange du jeton), et les
+  // scénarios navigateur qui l'activent interceptent cet appel.
+  appId: '1:000000000000:web:0000000000000000',
 }
 
 const firebaseConfig = useEmulator ? emulatorConfig : {
@@ -59,6 +63,9 @@ const emulatorAppName = import.meta.env.VITE_FIREBASE_EMULATOR_INSTANCE
   ? `emulator-${import.meta.env.VITE_FIREBASE_EMULATOR_INSTANCE}`
   : 'emulator'
 export const app = useEmulator ? initializeApp(firebaseConfig, emulatorAppName) : initializeApp(firebaseConfig)
+// Avant Auth et Realtime Database (voir appCheck.js). Sans effet sans
+// VITE_RECAPTCHA_SITE_KEY, ni avec les émulateurs hors scénarios navigateur.
+export const appCheck = startAppCheck(app, { emulator: useEmulator })
 export const db = getDatabase(app)
 // initializeAuth plutôt que getAuth : getAuth branche aussi le module de
 // connexion par popup/redirection, que le SDK initialise d'office sur mobile,

@@ -14,8 +14,15 @@
 //   test le voit ;
 // - upgrade-insecure-requests est retiré (il ferait passer ces appels HTTP
 //   en HTTPS).
+//
+// App Check est actif (clé de site factice) : les hôtes reCAPTCHA et App
+// Check restent ceux de production, inchangés, et le harnais sert des
+// doublures à leur place (voir stubAppCheck dans harness.mjs). Le
+// navigateur applique la CSP avant l'interception, donc un hôte manquant
+// dans une directive reste une violation. Chaque joueur doit en plus avoir
+// obtenu un jeton App Check, et l'avoir envoyé à Realtime Database et Auth.
 import { readFileSync } from 'node:fs'
-import { start, player, createRoom, joinRoom, confirmDialog, admin, waitForServer, check, finish, BASE } from './harness.mjs'
+import { start, player, createRoom, joinRoom, confirmDialog, admin, waitForServer, check, finish, BASE, TEST_APP_CHECK_TOKEN } from './harness.mjs'
 
 const headers = readFileSync(new URL('../../public/_headers', import.meta.url), 'utf8')
 const productionCsp = headers.match(/^\s*Content-Security-Policy:\s*(.+)$/m)?.[1].trim()
@@ -94,11 +101,19 @@ async function fullGame(label, url) {
 
   const violations = (await Promise.all(players.map(violationsOf))).flat()
   check(`${label} : aucune violation de CSP`, violations.length === 0, violations.slice(0, 5).join(' | '))
+  for (const p of players) {
+    const { exchanges, rtdb, auth } = p.appCheck
+    check(
+      `${label} : ${p.name} a obtenu un jeton App Check et l’a envoyé`,
+      exchanges >= 1 && rtdb.length > 0 && rtdb.every((t) => t === TEST_APP_CHECK_TOKEN) && auth.length > 0 && auth.every((t) => t === TEST_APP_CHECK_TOKEN),
+      `échanges ${exchanges}, Realtime Database ${rtdb.length}, Auth ${auth.length}`,
+    )
+  }
   for (const p of players) await p.context.close()
 }
 
 try {
-  await start({ build: true, csp: testCsp })
+  await start({ build: true, csp: testCsp, appCheck: true })
   console.log(`CSP testée : ${testCsp}\n`)
   await fullGame('websocket', BASE)
   await fullGame('long-polling', `${BASE}?transport=long-polling`)

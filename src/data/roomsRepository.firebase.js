@@ -1,5 +1,5 @@
 import { ref, runTransaction, get, onValue, set, update, serverTimestamp } from 'firebase/database'
-import { db } from '../firebase/app.js'
+import { db, appCheck } from '../firebase/app.js'
 import { getPlayerUid } from '../identity/identity.js'
 import { buildInitialAssignments } from '../game/assignment.js'
 import { resolveMissionPool, resolveRoomMissionPool, pickReplacementMissionId } from '../game/missions.js'
@@ -281,6 +281,15 @@ export async function reopenLobby({ uid, code }) {
  */
 export function subscribeToConnection(callback) {
   return onValue(ref(db, '.info/connected'), (snapshot) => callback(snapshot.val() === true))
+}
+
+/**
+ * App Check est-il actif dans ce build (clé reCAPTCHA présente, voir
+ * firebase/appCheck.js) ? Les écrans affichent alors la mention reCAPTCHA
+ * que Google exige quand son badge est masqué (screens/recaptchaNotice.js).
+ */
+export function isAppCheckActive() {
+  return appCheck !== null
 }
 
 export async function leaveRoom({ uid, code }) {

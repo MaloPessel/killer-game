@@ -155,6 +155,11 @@ export function subscribeToConnection(callback) {
   return () => {}
 }
 
+// Pas d'App Check sans Firebase.
+export function isAppCheckActive() {
+  return false
+}
+
 export async function leaveRoom({ uid, code }) {
   const room = readRoom(code)
   if (!room) return

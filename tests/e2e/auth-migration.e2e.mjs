@@ -2,7 +2,14 @@
 // la session dans IndexedDB à chaque chargement. Depuis initializeAuth, il
 // doit encore l'y retrouver, la migrer vers localStorage, et garder le même
 // uid : sinon un joueur de prod perdrait l'accès à sa partie au déploiement.
+//
+// `--app-check` : le même scénario avec App Check actif (doublures
+// reCAPTCHA, voir harness.mjs), initialisé avant Auth dans
+// src/firebase/app.js : il ne doit rien changer à cette migration.
 import { start, player, createRoom, check, finish, BASE } from './harness.mjs'
+
+const appCheck = process.argv.includes('--app-check')
+if (appCheck) console.log('Avec App Check actif\n')
 
 // Clé et base du SDK Firebase Auth (persistances localStorage et IndexedDB).
 const readAuth = (page) =>
@@ -12,7 +19,7 @@ const readAuth = (page) =>
   })
 
 try {
-  await start()
+  await start({ appCheck })
   const host = await player('Camille')
   const code = await createRoom(host)
   const before = await readAuth(host.page)
@@ -44,6 +51,7 @@ try {
   check('même uid après rechargement', after?.uid === before.uid, `${before.uid} → ${after?.uid}`)
   check('session revenue dans localStorage', Boolean(after))
   check('le joueur retrouve sa room (hôte, lobby visible)', (await host.page.locator('#lobby .tag-chip--self').count()) === 1)
+  if (appCheck) check('App Check a bien tourné (jeton obtenu)', host.appCheck.exchanges >= 1, `échanges ${host.appCheck.exchanges}`)
   await finish()
 } catch (err) {
   await finish(err)
