@@ -1,0 +1,30 @@
+# En-têtes HTTP servis par Netlify (copié tel quel dans dist/ par Vite).
+# `vite dev` et `vite preview` ne les appliquent pas : tests/e2e/csp.e2e.mjs
+# relit ce fichier et injecte la même CSP pour vérifier qu'une partie
+# complète ne déclenche aucune violation.
+#
+# CSP, source par source :
+# - script-src : nos scripts, plus l'hôte Realtime Database pour le repli en
+#   long-polling (le SDK y charge des scripts JSONP quand les websockets sont
+#   bloqués) ;
+# - connect-src : websocket et HTTPS vers Realtime Database (tous les hôtes
+#   de la région, prod et staging compris, et ceux vers lesquels le serveur
+#   peut rediriger), et l'API d'authentification anonyme (identitytoolkit,
+#   securetoken) ;
+# - frame-src : l'iframe de déconnexion du long-polling, servie par l'hôte
+#   Realtime Database ;
+# - font-src 'self' data: : polices auto-hébergées ; Vite inline les plus
+#   petits sous-ensembles d'Unbounded en data: dans le CSS (repéré par le test) ;
+# - style-src 'self' : aucun style en ligne dans l'app.
+# App Check (reCAPTCHA Enterprise) demandera d'ajouter ses propres hôtes.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://*.europe-west1.firebasedatabase.app; connect-src 'self' https://*.europe-west1.firebasedatabase.app wss://*.europe-west1.firebasedatabase.app https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; frame-src https://*.europe-west1.firebasedatabase.app; img-src 'self' data:; font-src 'self' data:; style-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+  X-Frame-Options: DENY
+  Cross-Origin-Opener-Policy: same-origin
+
+# Fichiers fingerprintés par Vite : immuables.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable

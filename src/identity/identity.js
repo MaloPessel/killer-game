@@ -1,4 +1,4 @@
-import { signInAnonymously, setPersistence, browserLocalPersistence } from 'firebase/auth'
+import { signInAnonymously } from 'firebase/auth'
 import { auth } from '../firebase/app.js'
 
 // Session Firebase Auth mise en cache pour ne lancer signInAnonymously()
@@ -24,8 +24,10 @@ let signInPromise = null
  */
 export async function getPlayerUid() {
   if (!signInPromise) {
-    signInPromise = setPersistence(auth, browserLocalPersistence)
-      .then(() => signInAnonymously(auth))
+    // La persistance (localStorage, puis IndexedDB pour migrer les anciennes
+    // sessions) est fixée une fois pour toutes par initializeAuth dans
+    // src/firebase/app.js : la redéfinir ici pourrait défaire ce réglage.
+    signInPromise = signInAnonymously(auth)
       .catch((err) => {
         // Ne jamais laisser une tentative ratée figée en cache : le prochain
         // appelant doit relancer un vrai signInAnonymously(), pas ré-attendre

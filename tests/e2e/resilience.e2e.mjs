@@ -2,6 +2,27 @@
 // rouge d'alerte), liens au code invalide, bandeau de connexion dans le
 // lobby et en jeu, lancement interrompu puis lobby rouvert.
 import { start, player, createRoom, joinRoom, admin, check, finish, BASE, SHOTS } from './harness.mjs'
+import { CONNECTION_LOST_MESSAGE, SERVER_UNREACHABLE_MESSAGE } from '../../src/screens/connectionBanner.js'
+
+// Nombre de lignes du bandeau avec ce texte, à la largeur courante.
+const bannerLines = (page, text) =>
+  page.evaluate((text) => {
+    // Mesuré sur un clone, hors de la région live : le vrai bandeau n'est
+    // jamais touché par le test.
+    const banner = document.querySelector('#connection-banner')
+    const clone = banner.cloneNode(false)
+    clone.removeAttribute('id')
+    clone.removeAttribute('role')
+    clone.style.position = 'absolute'
+    clone.style.visibility = 'hidden'
+    clone.style.width = `${banner.getBoundingClientRect().width}px`
+    clone.textContent = text
+    document.body.append(clone)
+    const style = getComputedStyle(clone)
+    const lines = Math.round((clone.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)) / parseFloat(style.lineHeight))
+    clone.remove()
+    return lines
+  }, text)
 
 const bannerText = (page) => page.evaluate(() => document.querySelector('#connection-banner')?.textContent ?? null)
 const waitBanner = (page, includes, timeout = 15000) =>
@@ -35,8 +56,8 @@ const describeFocus = (page) =>
 // Alerte rouge du thème clair (--danger, #9e1e28).
 const isAlertRed = (color) => color?.replace(/\s/g, '') === 'rgb(158,30,40)'
 
-await start()
 try {
+  await start()
   // Liens au code invalide, dont des caractères qu'une clé RTDB refuse.
   const visitor = await player('Visiteur')
   for (const bad of ['ab.cd', 'XYZ', 'A#B$C']) {
@@ -63,8 +84,12 @@ try {
   // Bandeau de connexion dans le lobby.
   check('bandeau vide tant que tout va bien', (await bannerText(p2.page)) === '')
   await p2.context.setOffline(true)
-  await waitBanner(p2.page, 'Connexion au serveur perdue')
+  await waitBanner(p2.page, 'Connexion perdue')
   check('lobby hors ligne : bandeau affiché', true)
+  for (const [label, text] of [['connexion perdue', CONNECTION_LOST_MESSAGE], ['serveur injoignable', SERVER_UNREACHABLE_MESSAGE]]) {
+    const lines = await bannerLines(p2.page, text)
+    check(`bandeau « ${label} » : 2 lignes au plus à 390 px`, lines <= 2, `${lines} lignes`)
+  }
   await p2.page.screenshot({ path: `${SHOTS}/banner-lobby-390.png` })
   await p2.context.setOffline(false)
   await waitBanner(p2.page, '', 20000)
@@ -96,7 +121,7 @@ try {
 
   // Bandeau en jeu.
   await p3.context.setOffline(true)
-  await waitBanner(p3.page, 'Connexion au serveur perdue')
+  await waitBanner(p3.page, 'Connexion perdue')
   await p3.page.screenshot({ path: `${SHOTS}/banner-game-390.png` })
   await p3.context.setOffline(false)
   await waitBanner(p3.page, '', 20000)

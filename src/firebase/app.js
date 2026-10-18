@@ -1,15 +1,29 @@
 import { initializeApp } from 'firebase/app'
-import { getDatabase, connectDatabaseEmulator } from 'firebase/database'
-import { getAuth, connectAuthEmulator } from 'firebase/auth'
+import { getDatabase, connectDatabaseEmulator, forceLongPolling } from 'firebase/database'
+import { initializeAuth, browserLocalPersistence, indexedDBLocalPersistence, connectAuthEmulator } from 'firebase/auth'
 
 // Point d'initialisation unique du SDK Firebase : `data/roomsRepository.firebase.js`
 // et `identity/identity.js` importent `db`/`auth` d'ici plutôt que d'appeler
 // `initializeApp` eux-mêmes, pour ne jamais risquer une double init.
 // Émulateurs locaux (`npm run emulators` + `npm run dev:emulator`), pour
 // tester le vrai code sans toucher à la base de prod. Doublement verrouillé :
-// la variable doit valoir '1' ET le build doit être un build de dev, donc un
-// `npm run build` ne peut jamais pointer sur l'émulateur.
-const useEmulator = import.meta.env.DEV && import.meta.env.VITE_FIREBASE_EMULATOR === '1'
+// la variable doit valoir '1' ET le build doit être un build de dev ou le
+// build de test explicite (`--mode e2e`, ci-dessous). Un `npm run build`
+// ordinaire, en mode 'production', ne peut jamais pointer sur l'émulateur.
+//
+// Le mode 'e2e' (`vite build --mode e2e`, tests/e2e/csp.e2e.mjs) compile aussi
+// ce branchement : la CSP de public/_headers ne se vérifie que sur un vrai
+// build (en dev, Vite injecte ses styles en ligne). Un `npm run build`
+// ordinaire est en mode 'production' et ne le contient jamais.
+const testBuild = import.meta.env.MODE === 'e2e'
+const useEmulator = (import.meta.env.DEV || testBuild) && import.meta.env.VITE_FIREBASE_EMULATOR === '1'
+
+// Build de test uniquement : `?transport=long-polling` force le repli en
+// long-polling du SDK (scripts JSONP et iframe), pour vérifier que la CSP
+// l'autorise aussi. Avant getDatabase, qui ouvre la connexion.
+if (testBuild && typeof location !== 'undefined' && new URLSearchParams(location.search).get('transport') === 'long-polling') {
+  forceLongPolling()
+}
 
 // En mode émulateur, la config ne doit rien à la prod : projet `demo-*`
 // (firebase-tools n'appelle alors aucune API réelle, et l'émulateur charge
@@ -46,7 +60,21 @@ const emulatorAppName = import.meta.env.VITE_FIREBASE_EMULATOR_INSTANCE
   : 'emulator'
 export const app = useEmulator ? initializeApp(firebaseConfig, emulatorAppName) : initializeApp(firebaseConfig)
 export const db = getDatabase(app)
-export const auth = getAuth(app)
+// initializeAuth plutôt que getAuth : getAuth branche aussi le module de
+// connexion par popup/redirection, que le SDK initialise d'office sur mobile,
+// Safari et iOS, en chargeant un script de apis.google.com et une iframe
+// <authDomain>/__/auth/iframe. Avec l'auth anonyme seule, ces chargements ne
+// servent à rien, et la CSP (public/_headers) devrait sinon les autoriser.
+//
+// Persistance : localStorage d'abord (identité partagée par les onglets et
+// conservée d'une visite à l'autre, voir identity.js), puis IndexedDB. Ce
+// second choix n'est pas un repli de confort : getAuth, utilisé jusqu'au lot
+// 5, rangeait la session dans IndexedDB à chaque chargement de page. Sans le
+// déclarer ici, le SDK ne la retrouverait pas, et un joueur dont la session
+// y est restée recevrait un nouvel uid, donc perdrait l'accès à sa partie.
+// Listée en second, elle est relue puis migrée vers localStorage. Sous Node
+// (tests), aucune des deux n'existe et le SDK garde la session en mémoire.
+export const auth = initializeAuth(app, { persistence: [browserLocalPersistence, indexedDBLocalPersistence] })
 
 if (useEmulator) {
   // 127.0.0.1 par défaut. Pour tester depuis un téléphone sur le réseau

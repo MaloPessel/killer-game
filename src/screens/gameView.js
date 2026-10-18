@@ -57,16 +57,24 @@ let declarePending = false
 // Appelé par roomScreen.js à chaque entrée dans une room.
 export function resetGameViewState() {
   gameError = ''
+  gameErrorTone = 'error'
   declarePending = false
 }
 
-function setGameError(container, text) {
+// Tonalité du message de #game-error : 'info' pour un rejet tardif qui ne
+// laisse rien de cassé (le kill a disparu, le joueur est toujours en jeu),
+// 'error' pour tout le reste. Tenue avec le texte, re-rendue avec lui.
+let gameErrorTone = 'error'
+
+function setGameError(container, text, tone = 'error') {
   gameError = text
-  showErrorLine(container, 'game-error', text)
+  gameErrorTone = tone
+  showErrorLine(container, 'game-error', text, tone)
 }
 
 function clearGameError(container) {
   gameError = ''
+  gameErrorTone = 'error'
   clearErrorLine(container, 'game-error')
 }
 
@@ -157,10 +165,8 @@ async function runDialogAction({
           // ce joueur était hors ligne (annulé, purgé, déjà tranché). On dit
           // alors ce qui s'est passé et où il en est, plutôt que de préfixer
           // le message générique de la couche de données.
-          setGameError(
-            container,
-            err?.code === 'NO_PENDING_CLAIM' ? lateClaimGoneMessage : `${lateErrorPrefix}${errorMessageFor(err)}`,
-          )
+          if (err?.code === 'NO_PENDING_CLAIM') setGameError(container, lateClaimGoneMessage, 'info')
+          else setGameError(container, `${lateErrorPrefix}${errorMessageFor(err)}`)
         })
       }
       return withTimeout(realCall, DIALOG_ACTION_TIMEOUT_MS, timeoutMessage)
@@ -322,7 +328,7 @@ export function renderGameView(container, { room, uid }) {
             : `<button id="declare-kill-btn"${declareIsSecondary ? ' class="button-secondary"' : ''}${declarePending ? ' disabled' : ''}>J’ai éliminé ma cible</button>`
       }
 
-      ${errorLineHtml('game-error', gameError)}
+      ${errorLineHtml('game-error', gameError, gameErrorTone)}
     </section>
   `
 

@@ -554,6 +554,14 @@ ul#host-mission-list {
   min-height: 1em;
 }
 
+/* Même ligne, ton d'information : un rejet tardif qui ne laisse rien de
+   cassé (« tu es toujours en jeu »). Couleur du texte courant, comme l'avis
+   de refus : ni rouge d'alerte, ni ruban. Plus spécifique que
+   [role='alert'], qui reste posé tant que la ligne était vide. */
+.error-line.is-info {
+  color: var(--text);
+}
+
 /* Ligne d'erreur vide dans une carte : présente pour les lecteurs d'écran
    (une région live doit exister avant son message), mais sans place à
    l'écran, gap de la carte compris (12px pour form comme pour la boîte de

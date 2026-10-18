@@ -14,7 +14,7 @@
     "dev:emulator": "VITE_FIREBASE_EMULATOR=1 vite",
     "firebase:deploy:rules:staging": "firebase deploy --only database --project staging",
     "test:integration": "firebase emulators:exec --only database,auth --project demo-killer \"node --test --test-reporter=./tests/rules/reporter.mjs --test-concurrency=1 --test-force-exit 'tests/integration/*.test.mjs' 'tests/unit/*.test.mjs'\"",
-    "test:e2e": "firebase emulators:exec --only database,auth --project demo-killer \"node tests/e2e/lobby.e2e.mjs && node tests/e2e/game.e2e.mjs && node tests/e2e/resilience.e2e.mjs\""
+    "test:e2e": "firebase emulators:exec --only database,auth --project demo-killer \"node tests/e2e/lobby.e2e.mjs && node tests/e2e/game.e2e.mjs && node tests/e2e/resilience.e2e.mjs && node tests/e2e/auth-migration.e2e.mjs && node tests/e2e/csp.e2e.mjs\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^5.0.2",

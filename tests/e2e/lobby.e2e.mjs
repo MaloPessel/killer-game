@@ -9,8 +9,8 @@ const rosterCount = (page) => page.locator('#player-list li').count()
 const waitRoster = (page, n) =>
   page.waitForFunction((n) => document.querySelectorAll('#player-list li').length === n, n, { timeout: 8000 })
 
-await start()
 try {
+  await start()
   const host = await player('Camille')
   const code = await createRoom(host)
   check('création : code de 6 caractères', /^[A-HJ-NP-Z2-9]{6}$/.test(code), code)

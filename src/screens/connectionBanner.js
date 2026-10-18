@@ -13,10 +13,11 @@
 const LOST_DELAY_MS = 2000
 const NEVER_CONNECTED_DELAY_MS = 8000
 
+// Deux lignes au plus à 390 px (vérifié par tests/e2e/resilience.e2e.mjs).
 export const CONNECTION_LOST_MESSAGE =
-  'Connexion au serveur perdue. Reconnexion en cours… Ce que tu fais maintenant partira au retour du réseau.'
+  'Connexion perdue, reconnexion en cours… Tes actions partiront au retour du réseau.'
 export const SERVER_UNREACHABLE_MESSAGE =
-  'Impossible de joindre le serveur. Vérifie ta connexion ; si elle fonctionne, le serveur est peut-être saturé : réessaie dans quelques minutes.'
+  'Serveur injoignable ou saturé. Vérifie ta connexion, puis réessaie plus tard.'
 
 let region = null
 

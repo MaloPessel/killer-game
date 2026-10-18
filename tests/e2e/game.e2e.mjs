@@ -1,10 +1,10 @@
 // Partie (lot 3 de la sortie publique) : refus, annulation, confirmation en
 // une seule écriture (passage direct à l'écran de mort), confirmation hors
 // ligne rejetée tardivement, fin de partie et résumé.
-import { start, player, createRoom, joinRoom, confirmDialog, admin, check, finish, SHOTS } from './harness.mjs'
+import { start, player, createRoom, joinRoom, confirmDialog, admin, waitForServer, check, finish, SHOTS } from './harness.mjs'
 
-await start()
 try {
+  await start()
   const players = []
   for (const name of ['Camille', 'Dominique', 'Sacha', 'Alex']) players.push(await player(name))
   const [host] = players
@@ -56,6 +56,7 @@ try {
   await B.page.click('#confirm-kill-btn')
   await confirmDialog(B.page)
   await B.page.waitForSelector('#dead')
+  await waitForServer(`rooms/${code}/players/${B.uid}/alive`, (alive) => alive === false)
   const titles = await B.page.evaluate(() => window.__titles)
   check('confirmation : écran de mort sans rendu intermédiaire', !titles.slice(0, -1).some((t) => /chasse/i.test(t)), titles.join(' → '))
   const C = await targetOf(A)
@@ -78,6 +79,17 @@ try {
   const lateText = await C.page.locator('#game-error').textContent()
   check('hors ligne : rendu optimiste de la mort', optimisticDead === 1)
   check('hors ligne : retour en jeu, message clair', /annulé avant que ta confirmation arrive.*toujours en jeu/.test(lateText), lateText)
+  const tone = await C.page.evaluate(() => {
+    const line = document.querySelector('#game-error')
+    // Témoin placé dans le même parent : la couleur du texte courant à cet
+    // endroit précis, quelle que soit la carte ou la section qui l'entoure.
+    const probe = document.createElement('p')
+    line.parentElement.append(probe)
+    const bodyColor = getComputedStyle(probe).color
+    probe.remove()
+    return { line: getComputedStyle(line).color, body: bodyColor }
+  })
+  check('hors ligne : message neutre, couleur du texte et non rouge d’alerte', tone.line === tone.body, JSON.stringify(tone))
   const cRoom = await admin('GET', `rooms/${code}`)
   check('hors ligne : vivant côté serveur, aucun journal', cRoom.players[C.uid].alive === true && !cRoom.kills?.[C.uid])
   await C.page.screenshot({ path: `${SHOTS}/game-late-rejection-390.png`, fullPage: true })
@@ -91,6 +103,9 @@ try {
     await victim.page.click('#confirm-kill-btn')
     await confirmDialog(victim.page)
     await victim.page.waitForSelector(i === 0 ? '#dead' : '#finished')
+    // L'écran de mort est rendu avant l'accusé du serveur : on attend la mort
+    // côté serveur avant de lire la cible suivante.
+    await waitForServer(`rooms/${code}/players/${victim.uid}/alive`, (alive) => alive === false)
   }
   for (const p of players) await p.page.waitForSelector('#finished', { timeout: 10000 })
   const final = await admin('GET', `rooms/${code}`)
