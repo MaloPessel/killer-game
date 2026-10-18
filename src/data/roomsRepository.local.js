@@ -12,12 +12,14 @@ import {
   MAX_PLAYERS,
   MAX_CUSTOM_MISSIONS_PER_PLAYER,
   ROOM_CREATION_COOLDOWN_MS,
+  MAX_MISSION_TEXT_LENGTH,
+  normalizeMissionText,
+  assertOwnLobbyMission,
 } from '../game/lobby.js'
 
 export const MIN_PLAYERS_TO_START = 3
-export const MAX_MISSION_TEXT_LENGTH = 200
 export const MAX_PSEUDO_LENGTH = 40
-export { MAX_PLAYERS, MAX_CUSTOM_MISSIONS_PER_PLAYER }
+export { MAX_PLAYERS, MAX_CUSTOM_MISSIONS_PER_PLAYER, MAX_MISSION_TEXT_LENGTH }
 
 function roomKey(code) {
   return `killer:rooms:${code}`
@@ -187,11 +189,7 @@ export async function addCustomMission({ uid, code, text }) {
   if (room.status !== 'lobby') throw failure('ROOM_NOT_IN_LOBBY', "La partie n’est plus en lobby.")
   if (!room.players[uid]) throw failure('PLAYER_NOT_FOUND', 'Joueur introuvable dans cette room.')
 
-  const trimmed = text.trim()
-  if (!trimmed) throw failure('MISSION_TEXT_REQUIRED', 'Le texte de la mission ne peut pas être vide.')
-  if (trimmed.length > MAX_MISSION_TEXT_LENGTH) {
-    throw failure('MISSION_TEXT_TOO_LONG', `Le texte de la mission ne peut pas dépasser ${MAX_MISSION_TEXT_LENGTH} caractères.`)
-  }
+  const trimmed = normalizeMissionText(text)
 
   room.customMissions = room.customMissions ?? {}
   const index = nextFreeCustomMissionIndex(room.customMissions, uid)
@@ -204,15 +202,17 @@ export async function addCustomMission({ uid, code, text }) {
   writeRoom(room)
 }
 
+export async function updateCustomMission({ uid, code, missionId, text }) {
+  const trimmed = normalizeMissionText(text)
+  const room = readRoom(code)
+  assertOwnLobbyMission(room, { uid, code, missionId }).text = trimmed
+  writeRoom(room)
+}
+
 export async function deleteCustomMission({ uid, code, missionId }) {
   const room = readRoom(code)
-  if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
-  if (room.status !== 'lobby') throw failure('ROOM_NOT_IN_LOBBY', 'La partie n’est plus en lobby.')
-  const mission = room.customMissions?.[missionId]
-  if (!mission) return
-  if (room.hostUid !== uid && mission.authorUid !== uid) {
-    throw failure('NOT_HOST', 'Seul l’hôte peut supprimer la mission d’un autre joueur.')
-  }
+  if (room?.status === 'lobby' && !room.customMissions?.[missionId]) return
+  assertOwnLobbyMission(room, { uid, code, missionId })
   delete room.customMissions[missionId]
   writeRoom(room)
 }

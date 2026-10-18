@@ -13,12 +13,14 @@ import {
   MAX_PLAYERS,
   MAX_CUSTOM_MISSIONS_PER_PLAYER,
   ROOM_CREATION_COOLDOWN_MS,
+  MAX_MISSION_TEXT_LENGTH,
+  normalizeMissionText,
+  assertOwnLobbyMission,
 } from '../game/lobby.js'
 
 export const MIN_PLAYERS_TO_START = 3
-export const MAX_MISSION_TEXT_LENGTH = 200
 export const MAX_PSEUDO_LENGTH = 40
-export { MAX_PLAYERS, MAX_CUSTOM_MISSIONS_PER_PLAYER }
+export { MAX_PLAYERS, MAX_CUSTOM_MISSIONS_PER_PLAYER, MAX_MISSION_TEXT_LENGTH }
 
 // Nouvelles tentatives après un rejet des règles qui peut venir d'une course
 // (code déjà pris, compteur lu périmé) plutôt que d'un vrai refus.
@@ -410,11 +412,7 @@ export async function addCustomMission({ uid, code, text }) {
   if (room.status !== 'lobby') throw failure('ROOM_NOT_IN_LOBBY', "La partie n’est plus en lobby.")
   if (!room.players?.[uid]) throw failure('PLAYER_NOT_FOUND', 'Joueur introuvable dans cette room.')
 
-  const trimmed = text.trim()
-  if (!trimmed) throw failure('MISSION_TEXT_REQUIRED', 'Le texte de la mission ne peut pas être vide.')
-  if (trimmed.length > MAX_MISSION_TEXT_LENGTH) {
-    throw failure('MISSION_TEXT_TOO_LONG', `Le texte de la mission ne peut pas dépasser ${MAX_MISSION_TEXT_LENGTH} caractères.`)
-  }
+  const trimmed = normalizeMissionText(text)
 
   // Clé `{uid}_{index}` (index 0 à 4) : la règle n'accepte que ces cinq
   // clés pour leur auteur, ce qui plafonne les missions par joueur. Deux
@@ -452,19 +450,40 @@ export async function addCustomMission({ uid, code, text }) {
   )
 }
 
+// Missions personnalisées : seul leur auteur les voit à l'écran, les
+// modifie et les supprime, pendant le lobby (assertOwnLobbyMission). « À
+// l'écran » seulement : les règles laissent tout membre lire customMissions
+// en entier (limitation n°3 de NOTES.md), c'est lobbyView.js qui n'affiche
+// aux autres que le nombre. L'hôte ne supprime les missions d'un joueur
+// qu'en l'expulsant (removePlayerFromLobby).
+export async function updateCustomMission({ uid, code, missionId, text }) {
+  const trimmed = normalizeMissionText(text)
+  assertOwnLobbyMission(await getRoom(code), { uid, code, missionId })
+  try {
+    // Le texte seul : id, auteur et date de création ne bougent pas.
+    await set(ref(db, `rooms/${code}/customMissions/${missionId}/text`), trimmed)
+  } catch (err) {
+    if (!isPermissionDenied(err)) throw err
+    // Refus du serveur : on relit pour en donner la vraie raison (partie
+    // lancée, mission supprimée depuis un autre onglet, joueur retiré),
+    // plutôt qu'un « plus en lobby » systématique.
+    assertOwnLobbyMission(await getRoom(code), { uid, code, missionId })
+    throw err
+  }
+}
+
 export async function deleteCustomMission({ uid, code, missionId }) {
   const room = await getRoom(code)
-  if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
-  if (room.status !== 'lobby') throw failure('ROOM_NOT_IN_LOBBY', 'La partie n’est plus en lobby.')
-  const mission = room.customMissions?.[missionId]
-  if (!mission) return
-  if (room.hostUid !== uid && mission.authorUid !== uid) {
-    throw failure('NOT_HOST', 'Seul l’hôte peut supprimer la mission d’un autre joueur.')
-  }
+  // Déjà supprimée (autre onglet) : rien à faire.
+  if (room?.status === 'lobby' && !room.customMissions?.[missionId]) return
+  assertOwnLobbyMission(room, { uid, code, missionId })
   try {
     await set(ref(db, `rooms/${code}/customMissions/${missionId}`), null)
   } catch (err) {
-    if (isPermissionDenied(err)) throw failure('ROOM_NOT_IN_LOBBY', 'La partie n’est plus en lobby.')
+    if (!isPermissionDenied(err)) throw err
+    const latest = await getRoom(code)
+    if (latest?.status === 'lobby' && !latest.customMissions?.[missionId]) return
+    assertOwnLobbyMission(latest, { uid, code, missionId })
     throw err
   }
 }

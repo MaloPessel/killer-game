@@ -95,7 +95,7 @@
         },
         "customMissions": {
           "$missionId": {
-            ".write": "root.child('rooms/'+$code+'/status').val() === 'lobby' && ((!data.exists() && newData.exists() && root.child('rooms/'+$code+'/players/'+auth.uid).exists()) || (data.exists() && !newData.exists() && (auth.uid === data.child('authorUid').val() || auth.uid === root.child('rooms/'+$code+'/hostUid').val())))",
+            ".write": "root.child('rooms/'+$code+'/status').val() === 'lobby' && ((!data.exists() && newData.exists() && root.child('rooms/'+$code+'/players/'+auth.uid).exists()) || (data.exists() && newData.exists() && auth.uid === data.child('authorUid').val()) || (data.exists() && !newData.exists() && auth.uid === data.child('authorUid').val()) || (data.exists() && !newData.exists() && auth.uid === root.child('rooms/'+$code+'/hostUid').val() && newData.parent().parent().child('kicked/'+data.child('authorUid').val()).val() === true && !newData.parent().parent().child('players/'+data.child('authorUid').val()).exists()))",
             ".validate": "newData.hasChildren(['id','text','authorUid','createdAt']) && ($missionId === auth.uid+'_0' || $missionId === auth.uid+'_1' || $missionId === auth.uid+'_2' || $missionId === auth.uid+'_3' || $missionId === auth.uid+'_4')",
             "id": {
               ".validate": "newData.val() === $missionId"
@@ -107,7 +107,7 @@
               ".validate": "newData.val() === auth.uid"
             },
             "createdAt": {
-              ".validate": "newData.isNumber()"
+              ".validate": "newData.isNumber() && (!data.exists() || newData.val() === data.val())"
             },
             "$other": {
               ".validate": false

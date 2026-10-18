@@ -60,3 +60,42 @@ export function customMissionIdsByAuthor(customMissions, uid) {
     .filter((mission) => mission.authorUid === uid)
     .map((mission) => mission.id)
 }
+
+// Erreur à code, même convention que la couche de données (failure()).
+function codedError(code, message) {
+  return Object.assign(new Error(message), { code })
+}
+
+export const MAX_MISSION_TEXT_LENGTH = 200
+
+/**
+ * Texte d'une mission, nettoyé et validé : même règle à l'ajout et à la
+ * modification, miroir de customMissions/$missionId/text dans
+ * database.rules.json. Partagé par les deux implémentations de data/.
+ */
+export function normalizeMissionText(text) {
+  const trimmed = String(text ?? '').trim()
+  if (!trimmed) throw codedError('MISSION_TEXT_REQUIRED', 'Le texte de la mission ne peut pas être vide.')
+  if (trimmed.length > MAX_MISSION_TEXT_LENGTH) {
+    throw codedError('MISSION_TEXT_TOO_LONG', `Le texte de la mission ne peut pas dépasser ${MAX_MISSION_TEXT_LENGTH} caractères.`)
+  }
+  return trimmed
+}
+
+/**
+ * Vérifie qu'un joueur peut modifier ou supprimer cette mission : la room
+ * est en lobby, la mission existe, et il en est l'auteur (seul l'auteur
+ * agit sur ses missions ; l'hôte ne les modère pas). Rend la mission.
+ */
+export function assertOwnLobbyMission(room, { uid, code, missionId }) {
+  if (!room) throw codedError('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
+  if (room.status !== 'lobby') throw codedError('ROOM_NOT_IN_LOBBY', 'La partie n’est plus en lobby.')
+  if (!room.players?.[uid]) throw codedError('PLAYER_NOT_FOUND', 'Tu ne fais plus partie de cette partie.')
+  const mission = room.customMissions?.[missionId]
+  if (!mission) throw codedError('MISSION_NOT_FOUND', 'Cette mission n’existe plus.')
+  if (mission.authorUid !== uid) {
+    throw codedError('NOT_AUTHOR', 'Seul l’auteur d’une mission peut la modifier ou la supprimer.')
+  }
+  return mission
+}
+

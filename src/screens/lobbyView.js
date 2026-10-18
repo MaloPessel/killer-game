@@ -2,6 +2,7 @@ import {
   startGame,
   addCustomMission,
   deleteCustomMission,
+  updateCustomMission,
   leaveRoom,
   kickPlayer,
   reopenLobby,
@@ -12,7 +13,7 @@ import { errorMessageFor } from '../errors/errorMessages.js'
 import { setStatusAnnouncement } from './statusAnnouncer.js'
 import { errorLineHtml, clearErrorLine, showErrorLine } from './errorLine.js'
 import { openConfirmDialog, closeConfirmDialog } from '../components/confirmDialog.js'
-import { focusScreen } from './screenFocus.js'
+import { focusScreen, captureFocusedId, restoreFocus } from './screenFocus.js'
 import { navigate } from '../router.js'
 import { withTimeout } from './withTimeout.js'
 import { escapeHtml } from './escapeHtml.js'
@@ -67,6 +68,17 @@ let leavingRoom = false
 // La boîte ouverte depuis le lobby, et ce qu'elle concerne : un rendu qui ne
 // trouve plus ce joueur ou cette mission (parti, déjà retiré) la ferme.
 let openLobbyDialog = null
+// Ses propres missions (« Tes missions ») : celle en cours de modification,
+// son brouillon, la ligne d'erreur de la liste, et la mission dont l'envoi
+// est en cours (boutons désactivés, même recréés par un re-rendu).
+let editingMissionId = null
+let editDraft = ''
+let myMissionsError = ''
+let myMissionPendingId = null
+// Dernier rendu, pour re-rendre le lobby depuis un gestionnaire (entrée ou
+// sortie du mode modification) avec la room la plus récente, pas celle,
+// peut-être périmée, de la closure du clic.
+let latestRender = null
 
 // À appeler par roomScreen.js à chaque entrée dans une room (code différent
 // ou ré-entrée) : sans ça, l'état d'une room quittée sans démarrer
@@ -84,6 +96,11 @@ export function resetLobbyState() {
   focusStartAfterReopen = false
   leavingRoom = false
   openLobbyDialog = null
+  editingMissionId = null
+  editDraft = ''
+  myMissionsError = ''
+  myMissionPendingId = null
+  latestRender = null
 }
 
 /** Vrai si le joueur vient de quitter lui-même la room (voir leavingRoom). */
@@ -103,13 +120,24 @@ export function renderLobbyView(container, { room, uid }) {
   const customMissions = Object.values(room.customMissions ?? {})
   const customMissionCount = customMissions.length
   latestCustomMissionCount = customMissionCount
+  latestRender = { container, room, uid }
+  // Les missions de ce joueur, les seules dont il voit le texte. Celles des
+  // autres, hôte compris, ne se voient que par leur nombre : on fait
+  // confiance à la bonne foi de leurs auteurs, personne ne les modère.
+  const myMissions = customMissions
+    .filter((mission) => mission.authorUid === uid)
+    .sort((a, b) => a.createdAt - b.createdAt)
+  // Plus rien à modifier : la mission a disparu (supprimée depuis un autre
+  // onglet), ou la room a quitté le lobby. Le brouillon part avec.
+  if (editingMissionId && (room.status !== 'lobby' || !room.customMissions?.[editingMissionId])) {
+    editingMissionId = null
+    editDraft = ''
+  }
 
   // Le sujet de la boîte ouverte a disparu (le joueur est parti, la mission
   // a été retirée depuis un autre appareil) : la boîte n'a plus d'objet.
   if (openLobbyDialog) {
-    const gone =
-      (openLobbyDialog.kind === 'kick' && !room.players[openLobbyDialog.id]) ||
-      (openLobbyDialog.kind === 'mission' && !room.customMissions?.[openLobbyDialog.id])
+    const gone = openLobbyDialog.kind === 'kick' && !room.players[openLobbyDialog.id]
     if (gone) closeConfirmDialog(openLobbyDialog.key)
   }
 
@@ -179,7 +207,8 @@ export function renderLobbyView(container, { room, uid }) {
           </form>
         </div>` : ''}
         <p>${missionCountLabel(customMissionCount)}</p>
-        ${lobbyOpen && isHost && customMissionCount > 0 ? hostMissionListHtml(customMissions, room.players) : ''}
+        ${lobbyOpen && myMissions.length > 0 ? myMissionListHtml(myMissions) : ''}
+        ${lobbyOpen ? errorLineHtml('my-missions-error', myMissionsError) : ''}
       </div>
 
       ${
@@ -320,22 +349,7 @@ export function renderLobbyView(container, { room, uid }) {
     })
   }
 
-  for (const button of container.querySelectorAll('[data-delete-mission-id]')) {
-    button.addEventListener('click', () => {
-      const missionId = button.dataset.deleteMissionId
-      const text = room.customMissions?.[missionId]?.text ?? ''
-      confirmLobbyAction(container, {
-        subject: { kind: 'mission', id: missionId },
-        title: 'Supprimer cette mission\u00a0?',
-        message: `«\u00a0${text}\u00a0» ne pourra pas être tirée dans cette partie. Son auteur n’est pas prévenu.`,
-        confirmLabel: 'Supprimer',
-        cancelLabel: 'Garder',
-        action: () => deleteCustomMission({ uid, code: room.code, missionId }),
-        lateErrorPrefix: 'La mission n’a pas pu être supprimée\u00a0: ',
-        returnFocusSelector: '#host-mission-list button, #mission-text',
-      })
-    })
-  }
+  bindMyMissionControls(container, { room, uid })
 
   container.querySelector('#leave-btn')?.addEventListener('click', async () => {
     const confirmed = await confirmLobbyAction(container, {
@@ -466,28 +480,181 @@ async function confirmLobbyAction(container, { subject, title, message, confirmL
   return confirmed
 }
 
-// Liste des missions visible par l'hôte seul : arbitre de la partie, il doit
-// pouvoir retirer une mission inappropriée avant le tirage. Les autres
-// joueurs ne voient toujours que le nombre de missions. L'auteur est nommé,
-// pour que l'hôte sache à qui en parler.
-function hostMissionListHtml(customMissions, players) {
-  const sorted = [...customMissions].sort((a, b) => a.createdAt - b.createdAt)
+// « Tes missions » : les missions de ce joueur, qu'il est seul à voir et
+// seul à pouvoir modifier ou supprimer, pendant le lobby. Les boutons
+// portent des id stables (par mission) pour que restoreFocus garde le focus
+// d'un rendu à l'autre.
+function myMissionListHtml(myMissions) {
   return `
-    <p id="host-mission-hint" class="list-hint">Visibles par toi seul, en tant qu’hôte. Retire celles qui ne conviennent pas avant de lancer la partie.</p>
-    <ul id="host-mission-list" role="list" aria-describedby="host-mission-hint">
-      ${sorted
-        .map(
-          (mission) => `
-            <li>
-              <p class="mission-row-text">«\u00a0${escapeHtml(mission.text)}\u00a0»</p>
-              <p class="mission-row-author">par ${escapeHtml(players[mission.authorUid]?.pseudo ?? 'un joueur parti')}</p>
-              <button id="delete-mission-${escapeHtml(mission.id)}" type="button" class="button-secondary row-action" data-delete-mission-id="${escapeHtml(mission.id)}">Supprimer<span class="visually-hidden"> cette mission</span></button>
-            </li>
-          `
-        )
-        .join('')}
+    <p id="my-missions-hint" class="list-hint">Tes missions, visibles par toi seul. Les autres joueurs n’en voient que le nombre.</p>
+    <ul id="my-mission-list" role="list" aria-describedby="my-missions-hint">
+      ${myMissions.map((mission) => (mission.id === editingMissionId ? editingRowHtml(mission) : missionRowHtml(mission))).join('')}
     </ul>
   `
+}
+
+function missionRowHtml(mission) {
+  const id = escapeHtml(mission.id)
+  const disabled = myMissionPendingId === mission.id ? ' disabled' : ''
+  return `
+    <li>
+      <p class="mission-row-text">«\u00a0${escapeHtml(mission.text)}\u00a0»</p>
+      <div class="row-actions">
+        <button id="edit-mission-${id}" type="button" class="button-secondary row-action" data-edit-mission-id="${id}"${disabled}>Modifier<span class="visually-hidden"> cette mission</span></button>
+        <button id="delete-mission-${id}" type="button" class="button-secondary row-action" data-delete-mission-id="${id}"${disabled}>Supprimer<span class="visually-hidden"> cette mission</span></button>
+      </div>
+    </li>
+  `
+}
+
+// Pas de <form> : le style global des formulaires (carte à bord arraché)
+// n'a pas sa place dans une ligne de liste. Entrée valide, Échap annule.
+function editingRowHtml(mission) {
+  const id = escapeHtml(mission.id)
+  const disabled = myMissionPendingId === mission.id ? ' disabled' : ''
+  return `
+    <li class="is-editing">
+      <label class="mission-edit-label">
+        Modifier la mission
+        <input id="edit-mission-text" autocomplete="off" maxlength="${MAX_MISSION_TEXT_LENGTH}" aria-describedby="my-missions-error"${myMissionPendingId === mission.id ? ' readonly aria-busy="true"' : ''} />
+      </label>
+      <div class="row-actions">
+        <button id="save-mission-${id}" type="button" class="button-secondary row-action" data-save-mission-id="${id}"${disabled}>Enregistrer</button>
+        <button id="cancel-edit-${id}" type="button" class="button-secondary row-action" data-cancel-edit-id="${id}"${disabled}>Annuler</button>
+      </div>
+    </li>
+  `
+}
+
+// Re-rend le lobby avec la room la plus récente (entrée ou sortie du mode
+// modification, qui ne vient d'aucune mise à jour de room), puis pose le
+// focus sur le premier des `selectors` qui existe, dans CET ordre : une
+// liste « a, b » passée à querySelector rendrait le premier dans l'ordre du
+// document, ici toujours le champ d'ajout, placé avant la liste.
+//
+// Si le joueur a mis le focus ailleurs dans le lobby pendant l'envoi (il
+// tape une nouvelle mission, choisit un mode), on le lui laisse : c'est le
+// cas d'un re-rendu après une réponse du serveur. Le focus ne suit le geste
+// que s'il est encore dans la liste de ses missions, ou perdu (body).
+function rerenderLobby(...selectors) {
+  if (!latestRender || !latestRender.container.querySelector('#lobby')) return
+  const { container, room, uid } = latestRender
+  const active = document.activeElement
+  const userMovedOn = active && active !== document.body && container.contains(active) && !active.closest('#my-mission-list')
+  const focused = captureFocusedId(container)
+  renderLobbyView(container, { room, uid })
+  if (userMovedOn) {
+    restoreFocus(container, focused)
+    return
+  }
+  const target = selectors.map((selector) => container.querySelector(selector)).find(Boolean)
+  if (target) target.focus()
+  else if (selectors.length) focusScreen(container)
+}
+
+function setMyMissionsError(container, text) {
+  myMissionsError = text
+  if (text) showErrorLine(container, 'my-missions-error', text)
+  else clearErrorLine(container, 'my-missions-error')
+}
+
+function bindMyMissionControls(container, { room, uid }) {
+  const editInput = container.querySelector('#edit-mission-text')
+  if (editInput) {
+    editInput.value = editDraft
+    editInput.addEventListener('input', () => { editDraft = editInput.value })
+    editInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault()
+        container.querySelector('[data-save-mission-id]')?.click()
+      } else if (event.key === 'Escape') {
+        event.preventDefault()
+        container.querySelector('[data-cancel-edit-id]')?.click()
+      }
+    })
+  }
+
+  for (const button of container.querySelectorAll('[data-edit-mission-id]')) {
+    button.addEventListener('click', () => {
+      const missionId = button.dataset.editMissionId
+      editingMissionId = missionId
+      editDraft = room.customMissions?.[missionId]?.text ?? ''
+      setMyMissionsError(container, '')
+      rerenderLobby('#edit-mission-text')
+    })
+  }
+
+  for (const button of container.querySelectorAll('[data-cancel-edit-id]')) {
+    button.addEventListener('click', () => {
+      const missionId = button.dataset.cancelEditId
+      editingMissionId = null
+      editDraft = ''
+      setMyMissionsError(container, '')
+      rerenderLobby(`#edit-mission-${CSS.escape(missionId)}`)
+    })
+  }
+
+  for (const button of container.querySelectorAll('[data-save-mission-id]')) {
+    button.addEventListener('click', async () => {
+      const missionId = button.dataset.saveMissionId
+      if (myMissionPendingId) return
+      const text = editDraft.trim()
+      if (!text) {
+        setMyMissionsError(container, 'Écris une mission avant de l’enregistrer.')
+        container.querySelector('#edit-mission-text')?.focus()
+        return
+      }
+      setMyMissionsError(container, '')
+      myMissionPendingId = missionId
+      rerenderLobby('#edit-mission-text')
+      try {
+        await withTimeout(updateCustomMission({ uid, code: room.code, missionId, text }), LOBBY_ACTION_TIMEOUT_MS, LOBBY_ACTION_TIMEOUT_MESSAGE)
+        editingMissionId = null
+        editDraft = ''
+        myMissionPendingId = null
+        rerenderLobby(`#edit-mission-${CSS.escape(missionId)}`)
+        if (latestRender?.container.querySelector('#lobby')) {
+          setStatusAnnouncement(`Mission modifiée\u00a0: «\u00a0${text.slice(0, 60)}\u00a0».`)
+        }
+      } catch (err) {
+        myMissionPendingId = null
+        rerenderLobby('#edit-mission-text')
+        setMyMissionsError(latestRender?.container ?? container, errorMessageFor(err))
+      }
+    })
+  }
+
+  for (const button of container.querySelectorAll('[data-delete-mission-id]')) {
+    button.addEventListener('click', async () => {
+      const missionId = button.dataset.deleteMissionId
+      if (myMissionPendingId) return
+      // Pas de boîte de confirmation : une mission à soi se réécrit en un
+      // instant, l'interruption coûterait plus que l'erreur.
+      setMyMissionsError(container, '')
+      myMissionPendingId = missionId
+      // Position de la mission dans la liste, pour rendre le focus à celle
+      // qui prendra sa place (la suivante), sinon à la précédente, sinon au
+      // champ d'ajout.
+      const rows = [...container.querySelectorAll('#my-mission-list [data-delete-mission-id]')]
+      const position = rows.findIndex((row) => row.dataset.deleteMissionId === missionId) + 1
+      try {
+        await withTimeout(deleteCustomMission({ uid, code: room.code, missionId }), LOBBY_ACTION_TIMEOUT_MS, LOBBY_ACTION_TIMEOUT_MESSAGE)
+        myMissionPendingId = null
+        rerenderLobby(
+          `#my-mission-list li:nth-child(${position}) [data-edit-mission-id]`,
+          `#my-mission-list li:nth-child(${position - 1}) [data-edit-mission-id]`,
+          '#mission-text',
+        )
+        if (latestRender?.container.querySelector('#lobby')) {
+          setStatusAnnouncement(`Mission supprimée, ${latestCustomMissionCount} au total.`)
+        }
+      } catch (err) {
+        myMissionPendingId = null
+        rerenderLobby(`#delete-mission-${CSS.escape(missionId)}`)
+        setMyMissionsError(latestRender?.container ?? container, errorMessageFor(err))
+      }
+    })
+  }
 }
 
 // Le code de room épelé pour les lecteurs d'écran (« A B C D »), qui lisent

@@ -44,17 +44,52 @@ try {
   await stranger.page.waitForFunction(() => document.querySelector('#join-error')?.textContent.includes('Code invalide'), null, { timeout: 8000 })
   check('mauvais code : message unique', true)
 
-  // Missions : visibles par l'hôte seul, supprimables par lui.
-  await p2.page.fill('#mission-text', 'Faire chanter ta cible sans qu’elle s’en rende compte.')
+  // Missions : chacun voit, modifie et supprime les siennes ; les autres,
+  // hôte compris, n'en voient que le nombre.
+  const missionText = 'Faire chanter ta cible sans qu’elle s’en rende compte.'
+  await p2.page.fill('#mission-text', missionText)
   await p2.page.click('#add-mission-btn')
-  await host.page.waitForSelector('#host-mission-list li')
-  check('mission : listée chez l’hôte avec son auteur', (await host.page.locator('.mission-row-author').textContent()).includes('Dominique'))
-  check('mission : liste absente chez les autres', (await p3.page.locator('#host-mission-list').count()) === 0)
-  await host.page.screenshot({ path: `${SHOTS}/lobby-host-390.png`, fullPage: true })
-  await host.page.locator('#host-mission-list button').click()
-  await confirmDialog(host.page)
-  await host.page.waitForFunction(() => !document.querySelector('#host-mission-list'), null, { timeout: 8000 })
-  check('mission : supprimée côté serveur', !(await admin('GET', `rooms/${code}/customMissions`)))
+  await p2.page.waitForSelector('#my-mission-list li')
+  check('mission : listée chez son auteur', (await p2.page.locator('#my-mission-list .mission-row-text').textContent()).includes('Faire chanter'))
+  await host.page.waitForFunction(() => document.querySelector('#lobby')?.textContent.includes('1 mission personnalisée'))
+  const hostSeesText = await host.page.evaluate((text) => document.body.textContent.includes(text.slice(0, 20)), missionText)
+  check('mission : l’hôte n’en voit que le nombre, ni texte ni liste', !hostSeesText && (await host.page.locator('#my-mission-list, #host-mission-list').count()) === 0)
+  check('mission : les autres joueurs non plus', (await p3.page.locator('#my-mission-list').count()) === 0)
+
+  // Modification en place.
+  await p2.page.click('[data-edit-mission-id]')
+  await p2.page.waitForSelector('#edit-mission-text')
+  check('modifier : le champ prend le focus, prérempli', await p2.page.evaluate((text) => document.activeElement?.id === 'edit-mission-text' && document.activeElement.value === text, missionText))
+  await p2.page.fill('#edit-mission-text', 'Faire danser ta cible.')
+  await p2.page.screenshot({ path: `${SHOTS}/lobby-mission-edit-390.png`, fullPage: true })
+  await p2.page.keyboard.press('Enter')
+  await p2.page.waitForSelector('[data-edit-mission-id]')
+  const missionId = Object.keys(await admin('GET', `rooms/${code}/customMissions`))[0]
+  check('modifier : texte enregistré côté serveur', (await admin('GET', `rooms/${code}/customMissions/${missionId}/text`)) === 'Faire danser ta cible.')
+  check('modifier : focus revenu sur « Modifier »', await p2.page.evaluate(() => document.activeElement?.dataset.editMissionId !== undefined))
+  await p2.page.screenshot({ path: `${SHOTS}/lobby-my-missions-390.png`, fullPage: true })
+
+  // Suppression, sans boîte de confirmation. Avec deux missions : le focus
+  // passe à celle qui prend la place de la supprimée, puis, quand il n'en
+  // reste plus, au champ d'ajout.
+  await p2.page.fill('#mission-text', 'Faire siffler ta cible.')
+  await p2.page.click('#add-mission-btn')
+  await p2.page.waitForFunction(() => document.querySelectorAll('#my-mission-list li').length === 2)
+  await p2.page.locator('[data-delete-mission-id]').first().click()
+  await p2.page.waitForFunction(() => document.querySelectorAll('#my-mission-list li').length === 1, null, { timeout: 8000 })
+  await p2.page.waitForFunction(() => document.activeElement?.dataset.editMissionId !== undefined, null, { timeout: 5000 }).catch(() => {})
+  check('supprimer : focus sur la mission qui prend la place', await p2.page.evaluate(() =>
+    document.activeElement?.dataset.editMissionId !== undefined && document.querySelector('#my-mission-list .mission-row-text').textContent.includes('siffler')))
+  await p2.page.click('[data-delete-mission-id]')
+  await p2.page.waitForFunction(() => !document.querySelector('#my-mission-list'), null, { timeout: 8000 })
+  check('supprimer : missions supprimées côté serveur', !(await admin('GET', `rooms/${code}/customMissions`)))
+  await p2.page.waitForFunction(() => document.activeElement?.id === 'mission-text', null, { timeout: 5000 }).catch(() => {})
+  check('supprimer la dernière : focus sur le champ d’ajout', await p2.page.evaluate(() => document.activeElement?.id === 'mission-text'))
+
+  // P4 propose une mission avant d'être expulsé : elle doit disparaître avec lui.
+  await p4.page.fill('#mission-text', 'Mission de passage.')
+  await p4.page.click('#add-mission-btn')
+  await p4.page.waitForSelector('#my-mission-list li')
 
   // Retrait et bannissement de P4.
   await host.page.locator('#player-list button', { hasText: 'Alex' }).click()
@@ -64,6 +99,7 @@ try {
   await waitRoster(host.page, 3)
   room = await admin('GET', `rooms/${code}`)
   check('retrait : compteur à 3, joueur banni', room.playerCount === 3 && room.kicked && Object.keys(room.players).length === 3)
+  check('retrait : les missions de l’expulsé sont supprimées', !room.customMissions)
   await p4.page.goto(BASE)
   await p4.page.waitForSelector('#home')
   await joinRoom(p4, code, { expectLobby: false })

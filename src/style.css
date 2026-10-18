@@ -456,9 +456,10 @@ ul#player-list {
   }
 }
 
-/* Missions proposées, vues par l'hôte seul : même chrome utilitaire que la
-   liste des joueurs (fond étiquette, liseré ficelle, rayon 4px). */
-ul#host-mission-list {
+/* « Tes missions » : les missions du joueur, qu'il est seul à voir. Même
+   chrome utilitaire que la liste des joueurs (fond étiquette, liseré
+   ficelle, rayon 4px). */
+ul#my-mission-list {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -470,7 +471,7 @@ ul#host-mission-list {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 4px 12px;
+    gap: 8px 12px;
     padding: 10px 12px;
     background: var(--tag-bg);
     border: 1px solid var(--border);
@@ -487,16 +488,29 @@ ul#host-mission-list {
     color: var(--text-h);
   }
 
-  .mission-row-author {
-    flex: 1 1 auto;
-    font-size: 0.9375rem;
+  .mission-edit-label {
+    flex: 1 1 100%;
   }
 }
 
-/* Gestes de modération dans une ligne (retirer un joueur, supprimer une
-   mission) : bouton secondaire calé à droite de sa ligne, plus compact que
-   le gabarit commun mais toujours une cible tactile de 44px. Jamais le
-   ruban : l'action vive du lobby reste « Ajouter » ou « Démarrer ». */
+/* Les deux gestes d'une ligne (Modifier/Supprimer, Enregistrer/Annuler),
+   calés à droite, côte à côte. */
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* Dans une rangée, c'est la rangée qui se cale à droite, pas chaque bouton. */
+.row-actions .row-action {
+  margin-left: 0;
+}
+
+/* Gestes dans une ligne de liste (retirer un joueur, modifier ou supprimer
+   sa mission) : bouton secondaire, plus compact que le gabarit commun mais
+   toujours une cible tactile de 44px. Jamais le ruban : l'action vive du
+   lobby reste « Ajouter » ou « Démarrer ». */
 .row-action {
   flex: none;
   margin-left: auto;
