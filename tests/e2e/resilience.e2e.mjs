@@ -81,8 +81,14 @@ try {
     return {
       focused: document.activeElement === h1,
       title: document.title,
-      editor: /Éditeur Particulier, identité communiquée à l’hébergeur \(LCEN, art\.\s\[À\sVÉRIFIER/.test(text),
-      host: /Netlify, Inc\. 101 2nd Street, San Francisco, CA 94105, États-Unis \[À\sVÉRIFIER\]/.test(text),
+      // Texte normalisé : espaces insécables devenues espaces simples.
+      editor: text.includes('Éditeur Particulier ayant choisi de rester anonyme, conformément à l’article 1-1, II, de la loi n° 2004-575 du 21 juin 2004 pour la confiance dans l’économie numérique. Son identité a été communiquée à l’hébergeur.'),
+      host: text.includes('Netlify, Inc. 101 2nd Street, San Francisco, CA 94105, États-Unis privacy@netlify.com · netlify.com')
+        && text.includes('Google Ireland Limited (Firebase) Gordon House, Barrow Street, Dublin 4, D04 E5W5, Irlande'),
+      // Éditeur anonyme (art. 1-1, II) : ni téléphone d'hébergeur, ni marqueur à vérifier.
+      noPhone: !text.includes('Téléphone'),
+      markers: text.match(/\[À [A-ZÉ]+/g) ?? [],
+      netlifyPrivacy: Boolean(document.querySelector('#legal a[href="https://www.netlify.com/privacy/"][target="_blank"]')),
       // La constante de contact.js (le texte est déjà normalisé, espaces
       // insécables compris).
       contact: text.includes(`Contact ${contactEmail}`),
@@ -96,7 +102,11 @@ try {
     }
   }, CONTACT_EMAIL)
   check('mentions : titre focusé, onglet nommé', legal.focused && legal.title.startsWith('Mentions légales et confidentialité'), JSON.stringify(legal))
-  check('mentions : éditeur anonyme, LCEN à vérifier, hébergeur complet', legal.editor && legal.host, JSON.stringify(legal))
+  check('mentions : éditeur anonyme (LCEN art. 1-1, II), hébergeurs complets, sans téléphone', legal.editor && legal.host && legal.noPhone, JSON.stringify(legal))
+  // Sans App Check, seul le contact reste à compléter.
+  // Le contact apparaît deux fois (ligne Contact et « Tes droits »).
+  const expectedMarkers = legal.contactIsLink ? [] : ['[À COMPLÉTER', '[À COMPLÉTER']
+  check('mentions : plus aucun marqueur hors contact, politique de Netlify liée', legal.markers.join() === expectedMarkers.join() && legal.netlifyPrivacy, JSON.stringify(legal.markers))
   // Sans « @ » (à compléter) : texte seul ; avec : un lien mailto vers cette adresse.
   check('mentions : contact tiré de contact.js, lien seulement si c’est une adresse', legal.contact && legal.mailtoContact.length === (legal.contactIsLink ? 1 : 0), JSON.stringify(legal))
   check('mentions : vraie vie, retour à l’accueil, sans reCAPTCHA hors App Check', legal.realLife && legal.home && !legal.abuse && legal.noTracker, JSON.stringify(legal))
