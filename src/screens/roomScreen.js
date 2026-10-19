@@ -49,14 +49,21 @@ const MAX_TIMER_MS = 2 ** 31 - 1
  * sous-écran adapté selon deriveViewState(room, uid). Retourne une fonction
  * de nettoyage à appeler quand on quitte la route (désabonnement).
  */
-export function renderRoomScreen(container, code) {
+/**
+ * `returningFromRules` : on revient de « Comment jouer », ouvert depuis le
+ * lobby de cette même room (main.js le sait par la route précédente).
+ */
+export function renderRoomScreen(container, code, { returningFromRules = false } = {}) {
   // Appelé une fois par entrée dans une room (main.js recrée l'écran à
   // chaque hashchange vers #/room/:code, y compris d'une room vers une
   // autre) : c'est le point naturel pour repartir d'un état local propre,
   // ici l'état de module de lobbyView.js (mode de mission, brouillon,
   // erreurs) et le message d'erreur de gameView.js, qui sinon survivraient
   // à un changement de room dans le même onglet.
-  resetLobbyState()
+  // Retour depuis « Comment jouer » : le mode choisi et la mission en cours
+  // de frappe sont gardés (voir resetLobbyState). Tout autre retour repart
+  // de zéro.
+  resetLobbyState({ keepDrafts: returningFromRules })
   resetGameViewState()
 
   // Code hors format (lien abîmé, ou caractères qu'une clé RTDB refuse,

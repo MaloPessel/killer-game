@@ -86,9 +86,15 @@ let latestRender = null
 // resterait affiché dans la suivante, par exemple une sélection encore
 // cochée sur "custom" alors que cette nouvelle room n'a aucune mission
 // personnalisée (radio à la fois disabled et checked).
-export function resetLobbyState() {
-  selectedMissionMode = 'fixed'
-  missionDraft = ''
+//
+// `keepDrafts` : retour dans la MÊME room (depuis « Comment jouer », par
+// exemple). Le mode choisi et la mission en cours de frappe sont gardés ;
+// tout le reste (erreurs, envois en cours, boîtes) repart de zéro.
+export function resetLobbyState({ keepDrafts = false } = {}) {
+  if (!keepDrafts) {
+    selectedMissionMode = 'fixed'
+    missionDraft = ''
+  }
   addMissionError = ''
   lobbyError = ''
   addMissionPending = false
@@ -164,6 +170,10 @@ export function renderLobbyView(container, { room, uid }) {
   // 'starting', ces gestes sont masqués plutôt que proposés pour échouer,
   // surtout quand un lancement interrompu y laisse la room longtemps.
   const lobbyOpen = room.status === 'lobby' && !archived
+  // Quitter la route remet l'état du lobby à zéro (resetLobbyState) alors
+  // qu'un envoi peut encore courir : pas de lien « Comment jouer » pendant
+  // un lancement, un ajout de mission ou un départ en cours.
+  const rulesLinkAvailable = lobbyOpen && !startPending && !addMissionPending && !leavingRoom
   const addIsSecondary = canStart || startInterrupted
 
   container.innerHTML = `
@@ -175,7 +185,8 @@ export function renderLobbyView(container, { room, uid }) {
           <span class="hole" aria-hidden="true"></span>
           <span class="room-code"><span aria-hidden="true">${escapeHtml(room.code)}</span><span class="visually-hidden">${escapeHtml(spellOut(room.code))}</span></span>
         </span>
-      </p>`}
+      </p>
+      ${rulesLinkAvailable ? `<p class="lobby-rules-link"><a href="#/regles?room=${encodeURIComponent(room.code)}">Comment jouer</a></p>` : ''}`}
 
       <div class="lobby-group">
         <h2 id="players-heading">Joueurs</h2>

@@ -1087,6 +1087,90 @@ dialog.confirm-dialog::backdrop {
   }
 }
 
+/* Lien vers les mentions sous les cartes de l'accueil : même petite ligne
+   imprimée au dos du colis que la mention reCAPTCHA, qui la suit alors de
+   près (8px) plutôt qu'à 28px, en restant un paragraphe distinct. */
+.home-legal-link + .fine-print {
+  margin-top: 8px;
+}
+
+/* --- Pages à lire : mentions légales et confidentialité (legalPage.js,
+   #/mentions) et « Comment jouer » (rulesPage.js, #/regles). Posées sur le
+   kraft sans carte, à la mesure du texte courant. Chaque groupe garde son
+   titre près de son contenu, comme dans le lobby. --- */
+#legal,
+#rules {
+  max-width: 65ch;
+}
+
+.reading-group {
+  gap: 12px;
+
+  & h2 {
+    margin: 0;
+  }
+
+  & .fine-print {
+    margin-top: 0;
+  }
+}
+
+.legal-facts {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+
+  & dt {
+    font-weight: 700;
+    color: var(--text-h);
+  }
+
+  & dd {
+    margin: 0 0 12px;
+    overflow-wrap: anywhere;
+  }
+}
+
+.reading-list {
+  margin: 0;
+  padding-left: 1.25em;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* « Joue sans danger » : la seule carte de « Comment jouer », juste après
+   l'introduction, pour qu'on ne la manque pas. Même papier à bord arraché
+   que les formulaires et le talon de l'écran de mort, avec la couture en
+   pointillés en haut ; pas de rouge d'alerte (réservé aux erreurs) ni de
+   ruban (rien à faire, seulement à lire). */
+.safety-card {
+  gap: 12px;
+  padding: 24px 20px 36px;
+  background: var(--tag-bg);
+  border: 2px solid var(--border);
+  border-top-style: dashed;
+  border-radius: 3px 3px 0 0;
+  clip-path: var(--torn-edge-clip);
+
+  & h2 {
+    margin: 0;
+    font-size: 1.5rem;
+  }
+}
+
+/* Liens « Comment jouer » : sous l'accroche de l'accueil, et sous le code
+   à partager du lobby. Simples liens, jamais le ruban (One Ribbon Rule). */
+#home .masthead .masthead-rules {
+  margin-top: 12px;
+  font-weight: 600;
+}
+
+.lobby-rules-link {
+  margin-top: -12px;
+  font-size: 0.9375rem;
+}
+
 /* Écrans « partie introuvable / inaccessible / retiré » (messageScreen.js) :
    un titre et une phrase, à la mesure du texte courant. */
 .message-screen-text {

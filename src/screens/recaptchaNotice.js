@@ -6,8 +6,8 @@ import { isAppCheckActive } from '../data/index.js'
 // parcours de l'utilisateur. Rendue uniquement quand App Check est actif :
 // sur staging, jamais en prod tant que le « levier d'urgence App Check »
 // (PLAN-PUBLIC.md ; « App Check emergency lever » dans NOTES.md) n'est pas
-// tiré. L'accueil l'affiche ; la page mentions et
-// confidentialité (lot 7) devra la reprendre telle quelle.
+// tiré. L'accueil l'affiche, et la page mentions et confidentialité
+// (legalPage.js) la reprend telle quelle.
 //
 // Liens dans un nouvel onglet : l'accueil garde le pseudo déjà tapé, et
 // hors de l'accueil, quitter l'app couperait la partie.

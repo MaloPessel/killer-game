@@ -33,6 +33,34 @@ try {
   let room = await admin('GET', `rooms/${code}`)
   check('inscription : 4 joueurs, compteur cohérent', room.playerCount === 4 && Object.keys(room.players).length === 4)
 
+  // « Comment jouer » depuis le lobby : retour au même lobby, avec la
+  // mission en cours de frappe et le mode choisi gardés.
+  await host.page.click('#mission-mode-both')
+  await host.page.fill('#mission-text', 'Brouillon en cours')
+  await host.page.click('#lobby a[href^="#/regles"]')
+  await host.page.waitForSelector('#rules h1')
+  const backHref = await host.page.locator('#rules a.cta-link').getAttribute('href')
+  check('comment jouer depuis le lobby : « Retour à la partie » vers la room', backHref === `#/room/${code}` && (await host.page.locator('#rules a.cta-link').textContent()) === 'Retour à la partie', backHref)
+  await host.page.click('#rules a.cta-link')
+  await host.page.waitForSelector('#lobby')
+  const kept = await host.page.evaluate(() => ({
+    draft: document.querySelector('#mission-text')?.value,
+    mode: document.querySelector('input[name=missionMode]:checked')?.value,
+  }))
+  check('retour au lobby : brouillon de mission et mode gardés', kept.draft === 'Brouillon en cours' && kept.mode === 'both', JSON.stringify(kept))
+  await host.page.screenshot({ path: `${SHOTS}/lobby-rules-link-390.png` })
+  // Tout autre retour (ici par l'accueil, sans recharger la page) repart
+  // d'un lobby vierge.
+  await host.page.evaluate(() => { location.hash = '#/' })
+  await host.page.waitForSelector('#home')
+  await host.page.evaluate((code) => { location.hash = `#/room/${code}` }, code)
+  await host.page.waitForSelector('#lobby')
+  const fresh = await host.page.evaluate(() => ({
+    draft: document.querySelector('#mission-text')?.value,
+    mode: document.querySelector('input[name=missionMode]:checked')?.value,
+  }))
+  check('retour par l’accueil : brouillon et mode remis à zéro', fresh.draft === '' && fresh.mode === 'fixed', JSON.stringify(fresh))
+
   // Non-membre et mauvais code.
   const stranger = await player('Intrus')
   await stranger.page.goto(`${BASE}#/room/${code}`)

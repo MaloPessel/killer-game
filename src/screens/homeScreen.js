@@ -40,6 +40,7 @@ export function renderHomeScreen(container) {
       <div class="masthead">
         <h1 tabindex="-1">Le jeu du Killer</h1>
         <p class="tagline">Chaque joueur reçoit une cible et une mission en secret. On ne l’élimine que si elle confirme elle-même sa mort — personne ne peut mentir à ta place.</p>
+        <p class="masthead-rules"><a href="#/regles">Comment jouer</a></p>
       </div>
 
       <div class="forms paper-lift">
@@ -70,6 +71,7 @@ export function renderHomeScreen(container) {
           <p id="join-error" class="error-line" role="alert"></p>
         </form>
       </div>
+      <p class="fine-print home-legal-link"><a href="#/mentions">Mentions légales et confidentialité</a></p>
       ${recaptchaNoticeHtml()}
     </section>
   `

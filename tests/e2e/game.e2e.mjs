@@ -59,6 +59,9 @@ try {
   await waitForServer(`rooms/${code}/players/${B.uid}/alive`, (alive) => alive === false)
   const titles = await B.page.evaluate(() => window.__titles)
   check('confirmation : écran de mort sans rendu intermédiaire', !titles.slice(0, -1).some((t) => /chasse/i.test(t)), titles.join(' → '))
+  // C'est la victime elle-même qui confirme sa mort, pas sa cible.
+  const deadText = (await B.page.locator('#dead .stub-card').textContent()).trim()
+  check('écran de mort : « Tu as confirmé ton élimination », cible et mission passées au tueur', deadText.startsWith('Tu as confirmé ton élimination') && deadText.includes('passées à ton tueur'), deadText)
   const C = await targetOf(A)
   check('confirmation : le tueur hérite de la cible', Boolean(C) && C !== B, C?.name)
   check('confirmation : journal écrit', (await admin('GET', `rooms/${code}/kills/${B.uid}`))?.killerUid === A.uid)

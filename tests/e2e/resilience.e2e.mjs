@@ -3,6 +3,7 @@
 // lobby et en jeu, lancement interrompu puis lobby rouvert.
 import { start, player, createRoom, joinRoom, admin, check, finish, BASE, SHOTS } from './harness.mjs'
 import { CONNECTION_LOST_MESSAGE, SERVER_UNREACHABLE_MESSAGE } from '../../src/screens/connectionBanner.js'
+import { CONTACT_EMAIL } from '../../src/contact.js'
 
 // Nombre de lignes du bandeau avec ce texte, à la largeur courante.
 const bannerLines = (page, text) =>
@@ -67,6 +68,94 @@ try {
     check(`lien invalide « ${bad} » : « Partie inaccessible », focus sur le titre`, facts.h1 === 'Partie inaccessible' && facts.focused && !facts.alert, JSON.stringify(facts))
   }
   await visitor.page.screenshot({ path: `${SHOTS}/message-screen-390.png`, fullPage: true })
+
+  // Mentions légales et confidentialité (lot 7), depuis le lien de l'accueil.
+  // Sans App Check (le cas de la prod) : ni paragraphe reCAPTCHA, ni mention.
+  await visitor.page.goto(BASE)
+  await visitor.page.waitForSelector('#home')
+  await visitor.page.click('#home a[href="#/mentions"]')
+  await visitor.page.waitForSelector('#legal h1')
+  const legal = await visitor.page.evaluate((contactEmail) => {
+    const h1 = document.querySelector('#legal h1')
+    const text = document.querySelector('#legal').textContent.replace(/\s+/g, ' ')
+    return {
+      focused: document.activeElement === h1,
+      title: document.title,
+      editor: /Éditeur Particulier, identité communiquée à l’hébergeur \(LCEN, art\.\s\[À\sVÉRIFIER/.test(text),
+      host: /Netlify, Inc\. 101 2nd Street, San Francisco, CA 94105, États-Unis \[À\sVÉRIFIER\]/.test(text),
+      // La constante de contact.js (le texte est déjà normalisé, espaces
+      // insécables compris).
+      contact: text.includes(`Contact ${contactEmail}`),
+      contactIsLink: contactEmail.includes('@'),
+      mailtoContact: [...document.querySelectorAll('#legal a[href^="mailto:"]')].map((a) => a.href).filter((h) => !h.endsWith('privacy@netlify.com')),
+      realLife: Boolean(document.querySelector('#real-life-heading')),
+      abuse: Boolean(document.querySelector('#abuse-protection, #recaptcha-notice')),
+      noTracker: text.includes('aucun traceur') && text.includes('aucun bandeau de consentement'),
+      home: Boolean(document.querySelector('#legal a.cta-link[href="#/"]')),
+      overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    }
+  }, CONTACT_EMAIL)
+  check('mentions : titre focusé, onglet nommé', legal.focused && legal.title.startsWith('Mentions légales et confidentialité'), JSON.stringify(legal))
+  check('mentions : éditeur anonyme, LCEN à vérifier, hébergeur complet', legal.editor && legal.host, JSON.stringify(legal))
+  // Sans « @ » (à compléter) : texte seul ; avec : un lien mailto vers cette adresse.
+  check('mentions : contact tiré de contact.js, lien seulement si c’est une adresse', legal.contact && legal.mailtoContact.length === (legal.contactIsLink ? 1 : 0), JSON.stringify(legal))
+  check('mentions : vraie vie, retour à l’accueil, sans reCAPTCHA hors App Check', legal.realLife && legal.home && !legal.abuse && legal.noTracker, JSON.stringify(legal))
+  check('mentions : pas de défilement horizontal à 390 px', !legal.overflow)
+  for (const scheme of ['light', 'dark']) {
+    await visitor.page.emulateMedia({ colorScheme: scheme })
+    await visitor.page.screenshot({ path: `${SHOTS}/legal-${scheme}-390.png`, fullPage: true })
+  }
+  await visitor.page.emulateMedia({ colorScheme: 'light' })
+  await visitor.page.setViewportSize({ width: 320, height: 700 })
+  check('mentions : pas de défilement horizontal à 320 px', await visitor.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth))
+  await visitor.page.setViewportSize({ width: 1280, height: 900 })
+  await visitor.page.screenshot({ path: `${SHOTS}/legal-light-1280.png`, fullPage: true })
+  await visitor.page.setViewportSize({ width: 390, height: 844 })
+
+  // « Comment jouer » (lot 7), depuis le lien de l'accueil.
+  await visitor.page.goto(BASE)
+  await visitor.page.waitForSelector('#home')
+  await visitor.page.click('#home .masthead a[href="#/regles"]')
+  await visitor.page.waitForSelector('#rules h1')
+  const rules = await visitor.page.evaluate(() => {
+    const h1 = document.querySelector('#rules h1')
+    const card = document.querySelector('#safety-card')
+    const rect = card?.getBoundingClientRect()
+    return {
+      focused: document.activeElement === h1,
+      title: document.title,
+      // L'encadré vient juste après l'introduction, et son titre est dans
+      // le premier écran à 390 × 844.
+      safetySecond: card?.parentElement === document.querySelector('#rules .rules-intro')?.nextElementSibling,
+      safetyHeadingVisible: (card?.querySelector('h2')?.getBoundingClientRect().bottom ?? 9999) < window.innerHeight,
+      safetyLabel: card?.getAttribute('aria-labelledby') === 'safety-heading' && document.querySelector('#safety-heading')?.textContent === 'Joue sans danger',
+      safetyText: card?.textContent.includes('Si une mission l’exige, ne la fais pas.') && rect?.height > 0,
+      headings: [...document.querySelectorAll('#rules h2')].map((h) => h.textContent),
+      back: document.querySelector('#rules a.cta-link')?.getAttribute('href'),
+      ribbons: document.querySelectorAll('#rules .cta-link, #rules button').length,
+      numbers: /au moins 3\sjoueurs, et 30 au plus/.test(document.querySelector('#rules').textContent),
+      overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    }
+  })
+  check('comment jouer : titre focusé, onglet nommé', rules.focused && rules.title.startsWith('Comment jouer'), JSON.stringify(rules))
+  check('comment jouer : « Joue sans danger » juste après l’introduction, visible sans défiler', rules.safetySecond && rules.safetyHeadingVisible && rules.safetyLabel && rules.safetyText, JSON.stringify(rules))
+  check('comment jouer : sections et nombres tirés du jeu', rules.headings.length === 6 && rules.numbers, JSON.stringify(rules.headings))
+  check('comment jouer : un seul ruban, retour à l’accueil', rules.ribbons === 1 && rules.back === '#/', JSON.stringify(rules))
+  check('comment jouer : pas de défilement horizontal à 390 px', !rules.overflow)
+  for (const scheme of ['light', 'dark']) {
+    await visitor.page.emulateMedia({ colorScheme: scheme })
+    await visitor.page.screenshot({ path: `${SHOTS}/rules-${scheme}-390.png`, fullPage: true })
+  }
+  await visitor.page.emulateMedia({ colorScheme: 'light' })
+  await visitor.page.setViewportSize({ width: 320, height: 700 })
+  check('comment jouer : pas de défilement horizontal à 320 px', await visitor.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth))
+  await visitor.page.screenshot({ path: `${SHOTS}/rules-light-320.png`, fullPage: true })
+  await visitor.page.setViewportSize({ width: 1280, height: 900 })
+  await visitor.page.screenshot({ path: `${SHOTS}/rules-light-1280.png`, fullPage: true })
+  await visitor.page.setViewportSize({ width: 390, height: 844 })
+  await visitor.page.click('#rules a.cta-link')
+  await visitor.page.waitForSelector('#home')
+  await visitor.page.screenshot({ path: `${SHOTS}/home-390.png`, fullPage: true })
 
   // Accueil sur un réseau lent : boutons occupés pendant l'envoi, puis
   // rétablis sur erreur, focus compris. Les requêtes Auth (émulateur) sont

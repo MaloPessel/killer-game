@@ -11,7 +11,7 @@
 // - reCAPTCHA lent : une seule évaluation, et son jeton tardif est gardé ;
 // - la mention reCAPTCHA de l'accueil (badge masqué).
 // Les appels à Google sont des doublures (voir stubAppCheck, harness.mjs).
-import { start, player, createRoom, joinRoom, check, finish, SHOTS, TEST_APP_CHECK_TOKEN } from './harness.mjs'
+import { start, player, createRoom, joinRoom, check, finish, SHOTS, BASE, TEST_APP_CHECK_TOKEN } from './harness.mjs'
 import { APP_CHECK_TOKEN_TIMEOUT_MS } from '../../src/firebase/appCheck.js'
 
 const realToken = (t) => t === TEST_APP_CHECK_TOKEN
@@ -43,6 +43,19 @@ try {
   }
   await reader.page.setViewportSize({ width: 1280, height: 900 })
   await reader.page.screenshot({ path: `${SHOTS}/home-recaptcha-light-1280.png`, fullPage: true })
+
+  // Page mentions (lot 7) : avec App Check, le paragraphe « Protection contre
+  // les abus » et la même mention reCAPTCHA (absents sans : resilience).
+  const legalReader = await player('Mentions')
+  await legalReader.page.goto(`${BASE}#/mentions`)
+  await legalReader.page.waitForSelector('#legal h1')
+  const legalAbuse = await legalReader.page.evaluate(() => ({
+    paragraph: document.querySelector('#legal #abuse-protection')?.textContent.includes('reCAPTCHA Enterprise') ?? false,
+    notice: document.querySelectorAll('#legal #recaptcha-notice a').length,
+    contradictions: ['aucun traceur', 'aucun bandeau'].filter((t) => document.querySelector('#legal').textContent.includes(t)),
+  }))
+  check('mentions avec App Check : paragraphe reCAPTCHA et mention avec ses deux liens', legalAbuse.paragraph && legalAbuse.notice === 2, JSON.stringify(legalAbuse))
+  check('mentions avec App Check : ni « aucun traceur » ni « aucun bandeau »', legalAbuse.contradictions.length === 0, JSON.stringify(legalAbuse))
   await reader.context.close()
 
   // Cas nominal, et réutilisation du jeton après rechargement.

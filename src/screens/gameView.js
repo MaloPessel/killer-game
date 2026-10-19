@@ -10,6 +10,10 @@ import { withTimeout } from './withTimeout.js'
 import { escapeHtml } from './escapeHtml.js'
 import { archivedNoticeHtml, ARCHIVED_TITLE, ARCHIVED_TITLE_ATTRS } from './archivedNotice.js'
 
+// Libellé du bouton de déclaration, repris tel quel par « Comment jouer »
+// (rulesPage.js) : les règles ne peuvent pas citer un bouton qui n'existe plus.
+export const DECLARE_KILL_LABEL = 'J’ai éliminé ma cible'
+
 // Au-delà de ce délai, on traite une action confirmée par boîte
 // (confirmation, refus, annulation) comme bloquée plutôt que d'attendre
 // indéfiniment : confirmDialog.js bloque volontairement Annuler/Echap/
@@ -333,7 +337,7 @@ export function renderGameView(container, { room, uid }) {
                 </div>
               </div>
             `
-            : `<button id="declare-kill-btn"${declareIsSecondary ? ' class="button-secondary"' : ''}${declarePending ? ' disabled' : ''}>J’ai éliminé ma cible</button>`
+            : `<button id="declare-kill-btn"${declareIsSecondary ? ' class="button-secondary"' : ''}${declarePending ? ' disabled' : ''}>${DECLARE_KILL_LABEL}</button>`
       }
 
       ${errorLineHtml('game-error', gameError, gameErrorTone)}

@@ -13,7 +13,7 @@ export function renderDeadView(container, { room } = {}) {
           ? archivedNoticeHtml('dead')
           : `<div class="paper-lift">
         <div class="stub-card">
-          <p>Ta cible a confirmé ton élimination. Attends la fin de la partie pour connaître le résultat.</p>
+          <p>Tu as confirmé ton élimination&nbsp;: ta cible et ta mission sont passées à ton tueur. Attends la fin de la partie pour connaître le résultat.</p>
         </div>
       </div>`
       }
