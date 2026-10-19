@@ -917,10 +917,11 @@ form > .error-line:empty,
 /* Petites lignes légales (mention reCAPTCHA, recaptchaNotice.js) : posées
    sur le kraft sous les deux cartes, sans carte à elles, comme le texte
    imprimé au dos d'un colis. Couleur du corps, pas atténuée : sur le kraft,
-   un ton plus pâle tomberait sous 4,5:1. */
+   un ton plus pâle tomberait sous 4,5:1. Taille des lignes secondaires
+   (15px, DESIGN.md : jamais plus petit). */
 .fine-print {
   margin-top: 28px;
-  font-size: 0.8125rem;
+  font-size: 0.9375rem;
   line-height: 1.5;
   color: var(--text);
   max-width: 60ch;
