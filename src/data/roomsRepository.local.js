@@ -3,6 +3,7 @@ import { buildInitialAssignments } from '../game/assignment.js'
 import { applyKillConfirmation, applyDeathRefusal, findPendingClaimByKiller } from '../game/claims.js'
 import { resolveMissionPool, resolveRoomMissionPool, pickReplacementMissionId } from '../game/missions.js'
 import { getPlayerUid } from '../identity/identity.js'
+import { isRoomExpired, roomExpiredError } from '../game/retention.js'
 import {
   generateRoomCode,
   isValidRoomCode,
@@ -38,7 +39,7 @@ function lastRoomKey(uid) {
 // Mêmes codes d'erreur et mêmes messages que la version Firebase, dont les
 // règles imposent ces limites côté serveur ; ici, de simples vérifications.
 function roomUnavailable() {
-  return failure('ROOM_UNAVAILABLE', 'Code invalide ou partie déjà lancée.')
+  return failure('ROOM_UNAVAILABLE', 'Code invalide, partie déjà lancée ou expirée.')
 }
 
 export async function isKickedFrom({ code, uid }) {
@@ -118,7 +119,9 @@ export async function joinRoom({ uid, pseudo, code }) {
   const room = readRoom(code)
   if (room?.players[uid]) return { code }
   if (room?.kicked?.[uid]) throw failure('KICKED', 'L’hôte t’a retiré de cette partie.')
-  if (!room || room.status !== 'lobby') throw roomUnavailable()
+  // Room gelée (plus de 30 jours) : même message unique que la version
+  // Firebase, dont les règles refusent l'inscription.
+  if (!room || room.status !== 'lobby' || isRoomExpired(room, Date.now())) throw roomUnavailable()
   if (Object.keys(room.players).length >= MAX_PLAYERS) {
     throw failure('ROOM_FULL', `La partie est complète (${MAX_PLAYERS}\u00a0joueurs maximum).`)
   }
@@ -145,6 +148,7 @@ function removePlayerFromLobby(room, playerUid) {
 export async function reopenLobby({ uid, code }) {
   const room = readRoom(code)
   if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
+  assertRoomNotExpired(room)
   if (room.hostUid !== uid) throw failure('NOT_HOST', 'Seul l’hôte peut rouvrir le lobby.')
   if (room.status !== 'lobby') throw failure('ROOM_ALREADY_STARTED', 'La partie a déjà commencé.')
 }
@@ -160,9 +164,21 @@ export function isAppCheckActive() {
   return false
 }
 
+// Pas de serveur : l'horloge locale est l'heure de référence.
+export function subscribeToServerTimeOffset(callback) {
+  queueMicrotask(() => callback(0))
+  return () => {}
+}
+
+// Miroir du gel des rooms de plus de 30 jours (voir game/retention.js).
+function assertRoomNotExpired(room) {
+  if (room && isRoomExpired(room, Date.now())) throw roomExpiredError()
+}
+
 export async function leaveRoom({ uid, code }) {
   const room = readRoom(code)
   if (!room) return
+  assertRoomNotExpired(room)
   if (room.hostUid === uid) {
     throw failure('HOST_CANNOT_LEAVE', 'L’hôte ne peut pas quitter sa propre partie.')
   }
@@ -172,6 +188,7 @@ export async function leaveRoom({ uid, code }) {
 export async function kickPlayer({ uid, code, playerUid }) {
   const room = readRoom(code)
   if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
+  assertRoomNotExpired(room)
   if (room.hostUid !== uid) throw failure('NOT_HOST', 'Seul l’hôte peut retirer un joueur.')
   if (playerUid === uid) throw failure('HOST_CANNOT_LEAVE', 'L’hôte ne peut pas quitter sa propre partie.')
   if (room.status === 'lobby' && room.players[playerUid]) room.kicked = { ...room.kicked, [playerUid]: true }
@@ -191,6 +208,7 @@ export function subscribeToRoom(code, callback) {
 export async function addCustomMission({ uid, code, text }) {
   const room = readRoom(code)
   if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
+  assertRoomNotExpired(room)
   if (room.status !== 'lobby') throw failure('ROOM_NOT_IN_LOBBY', "La partie n’est plus en lobby.")
   if (!room.players[uid]) throw failure('PLAYER_NOT_FOUND', 'Joueur introuvable dans cette room.')
 
@@ -210,6 +228,7 @@ export async function addCustomMission({ uid, code, text }) {
 export async function updateCustomMission({ uid, code, missionId, text }) {
   const trimmed = normalizeMissionText(text)
   const room = readRoom(code)
+  assertRoomNotExpired(room)
   assertOwnLobbyMission(room, { uid, code, missionId }).text = trimmed
   writeRoom(room)
 }
@@ -217,6 +236,7 @@ export async function updateCustomMission({ uid, code, missionId, text }) {
 export async function deleteCustomMission({ uid, code, missionId }) {
   const room = readRoom(code)
   if (room?.status === 'lobby' && !room.customMissions?.[missionId]) return
+  assertRoomNotExpired(room)
   assertOwnLobbyMission(room, { uid, code, missionId })
   delete room.customMissions[missionId]
   writeRoom(room)
@@ -225,6 +245,7 @@ export async function deleteCustomMission({ uid, code, missionId }) {
 export async function startGame({ uid, code, missionMode = 'fixed' }) {
   const room = readRoom(code)
   if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
+  assertRoomNotExpired(room)
   if (room.status !== 'lobby') throw failure('ROOM_NOT_IN_LOBBY', "La partie n’est plus en lobby.")
   if (room.hostUid !== uid) throw failure('NOT_HOST', "Seul l’hôte peut démarrer la partie.")
 
@@ -257,6 +278,7 @@ export async function declareKill({ code, killerUid }) {
 
   const room = readRoom(code)
   if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
+  assertRoomNotExpired(room)
   if (room.status !== 'playing') throw failure('ROOM_NOT_PLAYING', "La partie n’est pas en cours.")
 
   const killer = room.players[killerUid]
@@ -283,6 +305,7 @@ export async function confirmKill({ code, victimUid }) {
 
   const room = readRoom(code)
   if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
+  assertRoomNotExpired(room)
   if (room.status !== 'playing') throw failure('ROOM_NOT_PLAYING', "La partie n’est pas en cours.")
 
   const claim = room.claims[victimUid]
@@ -299,6 +322,7 @@ export async function refuseDeath({ code, victimUid }) {
 
   const room = readRoom(code)
   if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
+  assertRoomNotExpired(room)
   if (room.status !== 'playing') throw failure('ROOM_NOT_PLAYING', "La partie n’est pas en cours.")
 
   const claim = room.claims[victimUid]
@@ -325,6 +349,7 @@ export async function cancelKill({ code, killerUid }) {
 
   const room = readRoom(code)
   if (!room) throw failure('ROOM_NOT_FOUND', `Aucune room avec le code ${code}`)
+  assertRoomNotExpired(room)
   if (room.status !== 'playing') throw failure('ROOM_NOT_PLAYING', "La partie n’est pas en cours.")
 
   const pending = findPendingClaimByKiller(room, killerUid)

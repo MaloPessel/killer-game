@@ -1,6 +1,9 @@
 {
   "rules": {
     "rooms": {
+      ".indexOn": [
+        "createdAt"
+      ],
       "$code": {
         ".read": "auth != null && data.child('players/'+auth.uid).exists()",
         ".write": "auth != null && !data.exists() && newData.exists() && $code.matches(/^[A-HJ-NP-Z2-9]{6}$/) && newData.parent().parent().child('users/'+auth.uid+'/lastRoomAt').val() === now",
@@ -16,44 +19,44 @@
         },
         "playerCount": {
           ".read": "auth != null && data.parent().child('status').val() === 'lobby'",
-          ".write": "newData.exists() && data.exists() && data.parent().child('status').val() === 'lobby'",
+          ".write": "(newData.exists() && data.exists() && data.parent().child('status').val() === 'lobby') && root.child('rooms/'+$code+'/createdAt').val() > now - 2592000000",
           ".validate": "newData.isNumber() && ((!data.exists() && newData.val() === 1) || (data.exists() && ((newData.val() === data.val() + 1 && newData.val() <= 30 && !data.parent().child('players/'+auth.uid).exists() && newData.parent().child('players/'+auth.uid).exists()) || (newData.val() === data.val() - 1 && ((data.parent().child('players/'+auth.uid).exists() && !newData.parent().child('players/'+auth.uid).exists()) || (auth.uid === data.parent().child('hostUid').val() && newData.parent().child('lastKickedUid').isString() && data.parent().child('players/'+newData.parent().child('lastKickedUid').val()).exists() && !newData.parent().child('players/'+newData.parent().child('lastKickedUid').val()).exists()))))))"
         },
         "kicked": {
           "$uid": {
             ".read": "auth.uid === $uid",
-            ".write": "!data.exists() && newData.exists() && root.child('rooms/'+$code+'/status').val() === 'lobby' && root.child('rooms/'+$code+'/hostUid').val() === auth.uid",
+            ".write": "(!data.exists() && newData.exists() && root.child('rooms/'+$code+'/status').val() === 'lobby' && root.child('rooms/'+$code+'/hostUid').val() === auth.uid) && root.child('rooms/'+$code+'/createdAt').val() > now - 2592000000",
             ".validate": "newData.val() === true && $uid !== auth.uid && data.parent().parent().child('players/'+$uid).exists() && !newData.parent().parent().child('players/'+$uid).exists()"
           }
         },
         "lastKickedUid": {
-          ".write": "newData.exists() && data.parent().child('status').val() === 'lobby' && data.parent().child('hostUid').val() === auth.uid",
+          ".write": "(newData.exists() && data.parent().child('status').val() === 'lobby' && data.parent().child('hostUid').val() === auth.uid) && root.child('rooms/'+$code+'/createdAt').val() > now - 2592000000",
           ".validate": "newData.isString() && newData.val() !== auth.uid && data.parent().child('players/'+newData.val()).exists() && !newData.parent().child('players/'+newData.val()).exists()"
         },
         "status": {
-          ".write": "newData.exists() && data.exists() && root.child('rooms/'+$code+'/players/'+auth.uid).exists()",
+          ".write": "(newData.exists() && data.exists() && root.child('rooms/'+$code+'/players/'+auth.uid).exists()) && root.child('rooms/'+$code+'/createdAt').val() > now - 2592000000",
           ".validate": "newData.isString() && ( (newData.val() === 'lobby' && !data.exists()) || (newData.val() === 'lobby' && data.val() === 'starting' && root.child('rooms/'+$code+'/hostUid').val() === auth.uid) || (newData.val() === 'starting' && data.val() === 'lobby' && root.child('rooms/'+$code+'/hostUid').val() === auth.uid) || (newData.val() === 'playing' && data.val() === 'starting' && root.child('rooms/'+$code+'/hostUid').val() === auth.uid && newData.parent().child('assignedCount').val() === root.child('rooms/'+$code+'/playerCount').val()) || (newData.val() === 'finished' && data.val() === 'playing' && root.child('rooms/'+$code+'/players/'+auth.uid+'/alive').val() === true && newData.parent().child('players/'+auth.uid+'/alive').val() === false && root.child('rooms/'+$code+'/claims/'+auth.uid).exists() && root.child('private/'+$code+'/'+auth.uid+'/targetUid').val() === root.child('rooms/'+$code+'/claims/'+auth.uid+'/killerUid').val() && newData.parent().child('winnerUid').val() === root.child('rooms/'+$code+'/claims/'+auth.uid+'/killerUid').val()) )"
         },
         "winnerUid": {
-          ".write": "newData.exists() && !data.exists() && root.child('rooms/'+$code+'/players/'+auth.uid).exists()",
+          ".write": "(newData.exists() && !data.exists() && root.child('rooms/'+$code+'/players/'+auth.uid).exists()) && root.child('rooms/'+$code+'/createdAt').val() > now - 2592000000",
           ".validate": "newData.isString() && root.child('rooms/'+$code+'/players/'+newData.val()).exists() && newData.parent().child('status').val() === 'finished' && newData.val() === root.child('rooms/'+$code+'/claims/'+auth.uid+'/killerUid').val()"
         },
         "missionMode": {
-          ".write": "!data.exists() && root.child('rooms/'+$code+'/hostUid').val() === auth.uid && root.child('rooms/'+$code+'/status').val() === 'starting'",
+          ".write": "(!data.exists() && root.child('rooms/'+$code+'/hostUid').val() === auth.uid && root.child('rooms/'+$code+'/status').val() === 'starting') && root.child('rooms/'+$code+'/createdAt').val() > now - 2592000000",
           ".validate": "newData.val() === 'fixed' || newData.val() === 'custom' || newData.val() === 'both'"
         },
         "startedAt": {
-          ".write": "newData.exists() && !data.exists() && root.child('rooms/'+$code+'/hostUid').val() === auth.uid && root.child('rooms/'+$code+'/status').val() === 'starting'",
+          ".write": "(newData.exists() && !data.exists() && root.child('rooms/'+$code+'/hostUid').val() === auth.uid && root.child('rooms/'+$code+'/status').val() === 'starting') && root.child('rooms/'+$code+'/createdAt').val() > now - 2592000000",
           ".validate": "newData.isNumber()"
         },
         "assignedCount": {
-          ".write": "!data.exists() && root.child('rooms/'+$code+'/hostUid').val() === auth.uid && root.child('rooms/'+$code+'/status').val() === 'starting'",
+          ".write": "(!data.exists() && root.child('rooms/'+$code+'/hostUid').val() === auth.uid && root.child('rooms/'+$code+'/status').val() === 'starting') && root.child('rooms/'+$code+'/createdAt').val() > now - 2592000000",
           ".validate": "newData.isNumber() && newData.val() === root.child('rooms/'+$code+'/playerCount').val()"
         },
         "players": {
           "$uid": {
             ".read": "auth.uid === $uid",
-            ".write": "(auth.uid === $uid && data.exists() && newData.exists()) || (auth.uid === $uid && !data.exists() && newData.exists() && root.child('rooms/'+$code+'/status').val() === 'lobby' && !root.child('rooms/'+$code+'/kicked/'+$uid).exists() && newData.parent().parent().child('playerCount').val() === root.child('rooms/'+$code+'/playerCount').val() + 1) || (data.exists() && !newData.exists() && root.child('rooms/'+$code+'/status').val() === 'lobby' && newData.parent().parent().child('playerCount').val() === root.child('rooms/'+$code+'/playerCount').val() - 1 && $uid !== root.child('rooms/'+$code+'/hostUid').val() && (auth.uid === $uid || (auth.uid === root.child('rooms/'+$code+'/hostUid').val() && newData.parent().parent().child('kicked/'+$uid).val() === true)))",
+            ".write": "((auth.uid === $uid && data.exists() && newData.exists()) || (auth.uid === $uid && !data.exists() && newData.exists() && root.child('rooms/'+$code+'/status').val() === 'lobby' && !root.child('rooms/'+$code+'/kicked/'+$uid).exists() && newData.parent().parent().child('playerCount').val() === root.child('rooms/'+$code+'/playerCount').val() + 1) || (data.exists() && !newData.exists() && root.child('rooms/'+$code+'/status').val() === 'lobby' && newData.parent().parent().child('playerCount').val() === root.child('rooms/'+$code+'/playerCount').val() - 1 && $uid !== root.child('rooms/'+$code+'/hostUid').val() && (auth.uid === $uid || (auth.uid === root.child('rooms/'+$code+'/hostUid').val() && newData.parent().parent().child('kicked/'+$uid).val() === true)))) && root.child('rooms/'+$code+'/createdAt').val() > now - 2592000000",
             ".validate": "newData.hasChildren(['pseudo','alive','joinedAt']) && (data.child('deathRefusalUsed').val() !== true || newData.child('deathRefusalUsed').val() === true) && (root.child('rooms/'+$code).exists() || $uid === auth.uid)",
             "pseudo": {
               ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 40 && (!data.exists() || newData.val() === data.val() || root.child('rooms/'+$code+'/status').val() === 'lobby')"
@@ -74,7 +77,7 @@
         },
         "claims": {
           "$victimUid": {
-            ".write": "(!data.exists() && auth.uid === newData.child('killerUid').val()) || (data.exists() && newData.val() === null && ((auth.uid === $victimUid && (newData.parent().parent().child('players/'+$victimUid+'/alive').val() === false || (newData.parent().parent().child('players/'+$victimUid+'/deathRefusalUsed').val() === true && data.parent().parent().child('players/'+$victimUid+'/deathRefusalUsed').val() !== true))) || auth.uid === data.child('killerUid').val()))",
+            ".write": "((!data.exists() && auth.uid === newData.child('killerUid').val()) || (data.exists() && newData.val() === null && ((auth.uid === $victimUid && (newData.parent().parent().child('players/'+$victimUid+'/alive').val() === false || (newData.parent().parent().child('players/'+$victimUid+'/deathRefusalUsed').val() === true && data.parent().parent().child('players/'+$victimUid+'/deathRefusalUsed').val() !== true))) || auth.uid === data.child('killerUid').val()))) && root.child('rooms/'+$code+'/createdAt').val() > now - 2592000000",
             ".validate": "newData.val() === null || ( newData.hasChildren(['killerUid','missionId','status','declaredAt']) && root.child('rooms/'+$code+'/status').val() === 'playing' && root.child('rooms/'+$code+'/players/'+auth.uid+'/alive').val() === true && root.child('private/'+$code+'/'+auth.uid+'/targetUid').val() === $victimUid )",
             "killerUid": {
               ".validate": "newData.isString()"
@@ -95,7 +98,7 @@
         },
         "customMissions": {
           "$missionId": {
-            ".write": "root.child('rooms/'+$code+'/status').val() === 'lobby' && ((!data.exists() && newData.exists() && root.child('rooms/'+$code+'/players/'+auth.uid).exists()) || (data.exists() && newData.exists() && auth.uid === data.child('authorUid').val()) || (data.exists() && !newData.exists() && auth.uid === data.child('authorUid').val()) || (data.exists() && !newData.exists() && auth.uid === root.child('rooms/'+$code+'/hostUid').val() && newData.parent().parent().child('kicked/'+data.child('authorUid').val()).val() === true && !newData.parent().parent().child('players/'+data.child('authorUid').val()).exists()))",
+            ".write": "(root.child('rooms/'+$code+'/status').val() === 'lobby' && ((!data.exists() && newData.exists() && root.child('rooms/'+$code+'/players/'+auth.uid).exists()) || (data.exists() && newData.exists() && auth.uid === data.child('authorUid').val()) || (data.exists() && !newData.exists() && auth.uid === data.child('authorUid').val()) || (data.exists() && !newData.exists() && auth.uid === root.child('rooms/'+$code+'/hostUid').val() && newData.parent().parent().child('kicked/'+data.child('authorUid').val()).val() === true && !newData.parent().parent().child('players/'+data.child('authorUid').val()).exists()))) && root.child('rooms/'+$code+'/createdAt').val() > now - 2592000000",
             ".validate": "newData.hasChildren(['id','text','authorUid','createdAt']) && ($missionId === auth.uid+'_0' || $missionId === auth.uid+'_1' || $missionId === auth.uid+'_2' || $missionId === auth.uid+'_3' || $missionId === auth.uid+'_4')",
             "id": {
               ".validate": "newData.val() === $missionId"
@@ -116,7 +119,7 @@
         },
         "kills": {
           "$victimUid": {
-            ".write": "!data.exists() && newData.exists() && auth.uid === $victimUid && root.child('rooms/'+$code+'/claims/'+$victimUid).exists() && newData.parent().parent().child('players/'+$victimUid+'/alive').val() === false && !newData.parent().parent().child('claims/'+$victimUid).exists()",
+            ".write": "(!data.exists() && newData.exists() && auth.uid === $victimUid && root.child('rooms/'+$code+'/claims/'+$victimUid).exists() && newData.parent().parent().child('players/'+$victimUid+'/alive').val() === false && !newData.parent().parent().child('claims/'+$victimUid).exists()) && root.child('rooms/'+$code+'/createdAt').val() > now - 2592000000",
             ".validate": "newData.hasChildren(['killerUid','victimUid','missionId','confirmedAt']) && newData.child('victimUid').val() === $victimUid && newData.child('killerUid').val() === root.child('rooms/'+$code+'/claims/'+$victimUid+'/killerUid').val() && newData.child('missionId').val() === root.child('rooms/'+$code+'/claims/'+$victimUid+'/missionId').val()",
             "killerUid": {
               ".validate": "newData.isString()"
@@ -141,6 +144,9 @@
       }
     },
     "users": {
+      ".indexOn": [
+        "lastRoomAt"
+      ],
       "$uid": {
         ".read": "auth.uid === $uid",
         "lastRoomAt": {
@@ -157,15 +163,15 @@
         "$uid": {
           ".read": "auth.uid === $uid",
           "targetUid": {
-            ".write": "(root.child('rooms/'+$code+'/status').val() === 'starting' && root.child('rooms/'+$code+'/hostUid').val() === auth.uid && newData.exists()) || (auth.uid === $uid && !newData.exists() && root.child('rooms/'+$code+'/players/'+auth.uid+'/alive').val() === true && newData.parent().parent().parent().parent().child('rooms/'+$code+'/players/'+auth.uid+'/alive').val() === false) || (root.child('rooms/'+$code+'/claims/'+auth.uid+'/killerUid').val() === $uid && root.child('rooms/'+$code+'/players/'+auth.uid+'/alive').val() === true && newData.parent().parent().parent().parent().child('rooms/'+$code+'/players/'+auth.uid+'/alive').val() === false && ((root.child('private/'+$code+'/'+auth.uid+'/targetUid').val() === $uid && !newData.exists()) || (root.child('private/'+$code+'/'+auth.uid+'/targetUid').val() !== $uid && newData.val() === root.child('private/'+$code+'/'+auth.uid+'/targetUid').val())))",
+            ".write": "((root.child('rooms/'+$code+'/status').val() === 'starting' && root.child('rooms/'+$code+'/hostUid').val() === auth.uid && newData.exists()) || (auth.uid === $uid && !newData.exists() && root.child('rooms/'+$code+'/players/'+auth.uid+'/alive').val() === true && newData.parent().parent().parent().parent().child('rooms/'+$code+'/players/'+auth.uid+'/alive').val() === false) || (root.child('rooms/'+$code+'/claims/'+auth.uid+'/killerUid').val() === $uid && root.child('rooms/'+$code+'/players/'+auth.uid+'/alive').val() === true && newData.parent().parent().parent().parent().child('rooms/'+$code+'/players/'+auth.uid+'/alive').val() === false && ((root.child('private/'+$code+'/'+auth.uid+'/targetUid').val() === $uid && !newData.exists()) || (root.child('private/'+$code+'/'+auth.uid+'/targetUid').val() !== $uid && newData.val() === root.child('private/'+$code+'/'+auth.uid+'/targetUid').val())))) && root.child('rooms/'+$code+'/createdAt').val() > now - 2592000000",
             ".validate": "newData.isString() && root.child('rooms/'+$code+'/players/'+newData.val()).exists()"
           },
           "missionId": {
-            ".write": "(root.child('rooms/'+$code+'/status').val() === 'starting' && root.child('rooms/'+$code+'/hostUid').val() === auth.uid && newData.exists()) || (auth.uid === $uid && !newData.exists() && root.child('rooms/'+$code+'/players/'+auth.uid+'/alive').val() === true && newData.parent().parent().parent().parent().child('rooms/'+$code+'/players/'+auth.uid+'/alive').val() === false) || (root.child('rooms/'+$code+'/claims/'+auth.uid+'/killerUid').val() === $uid && root.child('rooms/'+$code+'/players/'+auth.uid+'/alive').val() === true && newData.parent().parent().parent().parent().child('rooms/'+$code+'/players/'+auth.uid+'/alive').val() === false && ((root.child('private/'+$code+'/'+auth.uid+'/targetUid').val() === $uid && !newData.exists()) || (root.child('private/'+$code+'/'+auth.uid+'/targetUid').val() !== $uid && newData.val() === root.child('private/'+$code+'/'+auth.uid+'/missionId').val()))) || (root.child('rooms/'+$code+'/claims/'+auth.uid+'/killerUid').val() === $uid && root.child('rooms/'+$code+'/players/'+auth.uid+'/deathRefusalUsed').val() !== true && newData.parent().parent().parent().parent().child('rooms/'+$code+'/players/'+auth.uid+'/deathRefusalUsed').val() === true && newData.exists())",
+            ".write": "((root.child('rooms/'+$code+'/status').val() === 'starting' && root.child('rooms/'+$code+'/hostUid').val() === auth.uid && newData.exists()) || (auth.uid === $uid && !newData.exists() && root.child('rooms/'+$code+'/players/'+auth.uid+'/alive').val() === true && newData.parent().parent().parent().parent().child('rooms/'+$code+'/players/'+auth.uid+'/alive').val() === false) || (root.child('rooms/'+$code+'/claims/'+auth.uid+'/killerUid').val() === $uid && root.child('rooms/'+$code+'/players/'+auth.uid+'/alive').val() === true && newData.parent().parent().parent().parent().child('rooms/'+$code+'/players/'+auth.uid+'/alive').val() === false && ((root.child('private/'+$code+'/'+auth.uid+'/targetUid').val() === $uid && !newData.exists()) || (root.child('private/'+$code+'/'+auth.uid+'/targetUid').val() !== $uid && newData.val() === root.child('private/'+$code+'/'+auth.uid+'/missionId').val()))) || (root.child('rooms/'+$code+'/claims/'+auth.uid+'/killerUid').val() === $uid && root.child('rooms/'+$code+'/players/'+auth.uid+'/deathRefusalUsed').val() !== true && newData.parent().parent().parent().parent().child('rooms/'+$code+'/players/'+auth.uid+'/deathRefusalUsed').val() === true && newData.exists())) && root.child('rooms/'+$code+'/createdAt').val() > now - 2592000000",
             ".validate": "newData.isString() && (newData.val() === 'compliment' || newData.val() === 'selfie' || newData.val() === 'handshake' || newData.val() === 'borrow' || newData.val() === 'song' || newData.val() === 'question' || root.child('rooms/'+$code+'/customMissions/'+newData.val()).exists())"
           },
           "refusedByUid": {
-            ".write": "(root.child('rooms/'+$code+'/claims/'+auth.uid+'/killerUid').val() === $uid && root.child('rooms/'+$code+'/players/'+auth.uid+'/deathRefusalUsed').val() !== true && newData.parent().parent().parent().parent().child('rooms/'+$code+'/players/'+auth.uid+'/deathRefusalUsed').val() === true && newData.val() === auth.uid) || (auth.uid === $uid && !newData.exists() && root.child('rooms/'+$code+'/players/'+auth.uid+'/alive').val() === true && newData.parent().parent().parent().parent().child('rooms/'+$code+'/players/'+auth.uid+'/alive').val() === false) || (root.child('rooms/'+$code+'/claims/'+auth.uid+'/killerUid').val() === $uid && root.child('rooms/'+$code+'/players/'+auth.uid+'/alive').val() === true && newData.parent().parent().parent().parent().child('rooms/'+$code+'/players/'+auth.uid+'/alive').val() === false && root.child('private/'+$code+'/'+auth.uid+'/targetUid').val() === $uid && !newData.exists())",
+            ".write": "((root.child('rooms/'+$code+'/claims/'+auth.uid+'/killerUid').val() === $uid && root.child('rooms/'+$code+'/players/'+auth.uid+'/deathRefusalUsed').val() !== true && newData.parent().parent().parent().parent().child('rooms/'+$code+'/players/'+auth.uid+'/deathRefusalUsed').val() === true && newData.val() === auth.uid) || (auth.uid === $uid && !newData.exists() && root.child('rooms/'+$code+'/players/'+auth.uid+'/alive').val() === true && newData.parent().parent().parent().parent().child('rooms/'+$code+'/players/'+auth.uid+'/alive').val() === false) || (root.child('rooms/'+$code+'/claims/'+auth.uid+'/killerUid').val() === $uid && root.child('rooms/'+$code+'/players/'+auth.uid+'/alive').val() === true && newData.parent().parent().parent().parent().child('rooms/'+$code+'/players/'+auth.uid+'/alive').val() === false && root.child('private/'+$code+'/'+auth.uid+'/targetUid').val() === $uid && !newData.exists())) && root.child('rooms/'+$code+'/createdAt').val() > now - 2592000000",
             ".validate": "newData.val() === auth.uid"
           },
           "$other": {

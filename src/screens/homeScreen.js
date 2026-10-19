@@ -14,7 +14,7 @@ const HOME_ERROR_MESSAGES = {
   PSEUDO_TOO_LONG: `Ton pseudo ne peut pas dépasser ${MAX_PSEUDO_LENGTH} caractères.`,
   // Un seul message pour un code faux et une partie déjà lancée : les règles
   // ne laissent pas un non-membre faire la différence (voir joinRoom).
-  ROOM_UNAVAILABLE: 'Code invalide ou partie déjà lancée. Vérifie le code auprès de la personne qui a créé la partie.',
+  ROOM_UNAVAILABLE: 'Code invalide, partie déjà lancée ou expirée. Vérifie le code auprès de la personne qui a créé la partie.',
 }
 
 // `required` laisse passer un champ fait d'espaces, que les handlers

@@ -374,8 +374,9 @@ describe('I1 : fin de partie', () => {
   })
 })
 
+// Les autres écritures gelées (confirmation, refus, annulation, missions,
+// départ, expulsion, lancement…) : retention.test.mjs.
 describe('rétention : room gelée après 30 jours (lot 6)', () => {
-  const todo = 'lot 6 : gel des rooms anciennes'
 
   function lateJoin() {
     return {
@@ -384,7 +385,7 @@ describe('rétention : room gelée après 30 jours (lot 6)', () => {
     }
   }
 
-  test('on ne rejoint pas une room en lobby créée il y a plus de 30 jours', { todo }, async () => {
+  test('on ne rejoint pas une room en lobby créée il y a plus de 30 jours', async () => {
     await seed(lobbyRoom({ createdAt: Date.now() - 31 * DAY_MS }))
     await assertFails(as(STRANGER).ref().update(lateJoin()))
     // Témoin : la même inscription passe sur une room récente.
@@ -392,9 +393,12 @@ describe('rétention : room gelée après 30 jours (lot 6)', () => {
     await assertSucceeds(as(STRANGER).ref().update(lateJoin()))
   })
 
-  test('on ne déclare plus de kill dans une partie créée il y a plus de 30 jours', { todo }, async () => {
+  test('on ne déclare plus de kill dans une partie créée il y a plus de 30 jours', async () => {
     const claim = { killerUid: HOST, missionId: 'compliment', status: 'pending', declaredAt: Date.now() }
     await seed(playingRoom({ room: { createdAt: Date.now() - 31 * DAY_MS } }))
     await assertFails(as(HOST).ref(`rooms/${CODE}/claims/${P2}`).set(claim))
+    // Témoin : la même déclaration passe dans une partie récente.
+    await seed(playingRoom({ room: { createdAt: Date.now() - 29 * DAY_MS } }))
+    await assertSucceeds(as(HOST).ref(`rooms/${CODE}/claims/${P2}`).set(claim))
   })
 })

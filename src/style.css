@@ -703,11 +703,15 @@ form > .error-line:empty,
    petit et sans ruban (rien à faire ici) — la partie continue sans toi. --- */
 /* Le wrapper .paper-lift est l'élément flex : c'est lui qui ne s'étire
    pas, la carte garde sa largeur de lecture (max-width). */
-#dead .paper-lift {
+/* Même talon pour la carte « Partie archivée » (archivedNotice.js) du lobby
+   et de la partie : une room gelée après 30 jours, où il n'y a plus rien à
+   faire non plus. */
+#dead .paper-lift,
+.archived-lift {
   align-self: flex-start;
 }
 
-#dead .stub-card {
+.stub-card {
   max-width: 46ch;
   padding: 20px 20px 28px;
   background: var(--tag-bg);

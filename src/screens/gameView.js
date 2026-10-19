@@ -8,6 +8,7 @@ import { errorMessageFor } from '../errors/errorMessages.js'
 import { errorLineHtml, clearErrorLine, showErrorLine } from './errorLine.js'
 import { withTimeout } from './withTimeout.js'
 import { escapeHtml } from './escapeHtml.js'
+import { archivedNoticeHtml, ARCHIVED_TITLE, ARCHIVED_TITLE_ATTRS } from './archivedNotice.js'
 
 // Au-delà de ce délai, on traite une action confirmée par boîte
 // (confirmation, refus, annulation) comme bloquée plutôt que d'attendre
@@ -239,8 +240,13 @@ export function renderGameView(container, { room, uid }) {
   // si j'annule ma redéclaration (plus de claim, même cible) : c'est voulu,
   // cancelKill ne l'efface pas, et l'information reste vraie (le refus de
   // ma cible est consommé, ma prochaine tentative ne pourra pas être refusée).
+  // Room gelée (plus de 30 jours, voir roomScreen.js) : la cible et la
+  // mission se lisent encore, mais plus aucun geste n'est proposé (ni
+  // déclaration, ni réponse à une accusation, ni annulation), et l'avis de
+  // refus n'a plus d'objet.
+  const archived = room.expired === true
   const refusedByMyTarget =
-    !privateLoading && !myPendingClaim && myPrivate.refusedByUid != null && myPrivate.refusedByUid === myPrivate.targetUid
+    !archived && !privateLoading && !myPendingClaim && myPrivate.refusedByUid != null && myPrivate.refusedByUid === myPrivate.targetUid
 
   // Ce conteneur est entièrement re-rendu à chaque mise à jour de room, y
   // compris celles d'un joueur tiers : un nœud role="alert" recréé à chaque
@@ -281,10 +287,10 @@ export function renderGameView(container, { room, uid }) {
 
   container.innerHTML = `
     <section id="game">
-      <h1 tabindex="-1">En chasse</h1>
+      ${archived ? `<h1 tabindex="-1" ${ARCHIVED_TITLE_ATTRS}>${ARCHIVED_TITLE}</h1>` : '<h1 tabindex="-1">En chasse</h1>'}
 
       ${
-        claimOnMe?.status === 'pending'
+        !archived && claimOnMe?.status === 'pending'
           ? `
             <div id="pending-claim-banner" data-killer-uid="${escapeHtml(claimOnMe.killerUid)}" ${claimBannerIsNew ? 'role="alert"' : ''}>
               <p><strong>${escapeHtml(killerPseudo)}</strong> prétend t’avoir éliminé.</p>
@@ -314,7 +320,9 @@ export function renderGameView(container, { room, uid }) {
       }
 
       ${
-        privateLoading
+        archived
+          ? archivedNoticeHtml('game')
+          : privateLoading
           ? ''
           : myPendingClaim
             ? `

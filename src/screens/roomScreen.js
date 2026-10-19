@@ -1,5 +1,6 @@
 import { getPlayerUid } from '../identity/identity.js'
-import { subscribeToRoom, subscribeToConnection, isKickedFrom } from '../data/index.js'
+import { subscribeToRoom, subscribeToConnection, subscribeToServerTimeOffset, isKickedFrom } from '../data/index.js'
+import { isRoomExpired, roomExpiresAt } from '../game/retention.js'
 import { isRoutableRoomCode } from '../game/lobby.js'
 import { deriveViewState } from '../game/deriveViewState.js'
 import { renderLobbyView, resetLobbyState, isLeavingRoom } from './lobbyView.js'
@@ -32,6 +33,17 @@ const DIALOG_OWNER_BY_STATE = {
   'awaiting-confirmation': 'game',
 }
 
+// États qu'une room gelée (plus de 30 jours, game/retention.js) affiche en
+// lecture seule, avec la carte « Partie archivée ». Le gel compte comme un
+// changement d'état ('lobby:archived'…) : il ferme les boîtes ouvertes (plus
+// aucune action ne passerait) et met le focus sur le nouveau titre.
+const ARCHIVABLE_STATES = new Set(['lobby', 'playing', 'awaiting-confirmation', 'dead'])
+
+// setTimeout plafonne à 2^31 - 1 ms (environ 24,8 jours) : au-delà, le délai
+// déborde et le minuteur part tout de suite. Une room plus lointaine de son
+// gel est re-planifiée à chaque mise à jour, et au plus tard à ce plafond.
+const MAX_TIMER_MS = 2 ** 31 - 1
+
 /**
  * Monte l'écran "room" : s'abonne en live à la room et redélègue au
  * sous-écran adapté selon deriveViewState(room, uid). Retourne une fonction
@@ -59,6 +71,16 @@ export function renderRoomScreen(container, code) {
 
   let unsubscribe = null
   let stopConnectionWatch = null
+  let stopServerOffset = null
+  let expiryTimer = null
+  // Heure du serveur (décalage mesuré par le SDK) : le gel des 30 jours est
+  // jugé par les règles avec `now`, pas avec l'horloge du téléphone.
+  let serverOffset = 0
+  // Dernière room reçue (undefined avant la première), re-rendue quand elle
+  // franchit ses 30 jours sans qu'aucune donnée ne change.
+  let latestRoom
+  let latestExpired = false
+  let latestUid = null
   let cancelled = false
   // null au départ : le premier état reçu (lobby/playing/...) est donc
   // toujours traité comme une transition et prend le focus une fois.
@@ -78,11 +100,20 @@ export function renderRoomScreen(container, code) {
         // listener qui ouvre la connexion, donc le seul endroit où son état
         // a un sens (l'accueil ne se connecte pas à la base).
         if (!stopConnectionWatch) stopConnectionWatch = watchConnection(subscribeToConnection)
+        latestUid = uid
+        if (!stopServerOffset) {
+          stopServerOffset = subscribeToServerTimeOffset((offset) => {
+            serverOffset = offset
+            if (latestRoom === undefined || cancelled || previousState === 'unavailable') return
+            // Re-mesuré à chaque (re)connexion : on ne re-rend que si l'état
+            // de gel bascule, sinon on ne fait que recaler le minuteur.
+            if (latestRoom && isRoomExpired(latestRoom, Date.now() + offset) !== latestExpired) renderRoom(latestRoom)
+            else scheduleExpiry(latestRoom)
+          })
+        }
         unsubscribe = subscribeToRoom(
           code,
-          (room) => {
-            previousState = renderForState(container, room, uid, code, previousState)
-          },
+          (room) => renderRoom(room),
           () => {
             // Lecture refusée : ce joueur n'est pas (ou plus) membre. Le
             // listener est déjà annulé par le SDK ; on coupe aussi celui de
@@ -90,6 +121,7 @@ export function renderRoomScreen(container, code) {
             if (cancelled) return
             if (unsubscribe) unsubscribe()
             unsubscribe = null
+            clearTimeout(expiryTimer)
             if (stopConnectionWatch) stopConnectionWatch()
             stopConnectionWatch = null
             if (isLeavingRoom()) {
@@ -124,12 +156,36 @@ export function renderRoomScreen(container, code) {
       })
   }
 
+  // Rend la room avec son état de gel (`room.expired`), puis programme un
+  // nouveau rendu à l'instant où elle passera ses 30 jours : sans ça, une
+  // partie ouverte à l'écran à ce moment-là garderait ses boutons, et chaque
+  // geste échouerait (ROOM_EXPIRED) sans que l'écran l'annonce.
+  function renderRoom(room) {
+    latestRoom = room
+    const expired = room ? isRoomExpired(room, Date.now() + serverOffset) : false
+    latestExpired = expired
+    scheduleExpiry(room)
+    previousState = renderForState(container, room ? { ...room, expired } : room, latestUid, code, previousState)
+  }
+
+  function scheduleExpiry(room) {
+    clearTimeout(expiryTimer)
+    const now = Date.now() + serverOffset
+    if (!room || isRoomExpired(room, now)) return
+    const delay = Math.min(roomExpiresAt(room) - now + 50, MAX_TIMER_MS)
+    expiryTimer = setTimeout(() => {
+      if (!cancelled && latestRoom === room) renderRoom(room)
+    }, delay)
+  }
+
   mount()
 
   return () => {
     cancelled = true
+    clearTimeout(expiryTimer)
     if (unsubscribe) unsubscribe()
     if (stopConnectionWatch) stopConnectionWatch()
+    if (stopServerOffset) stopServerOffset()
   }
 }
 
@@ -157,7 +213,7 @@ function renderAccessLost(container, code, { wasInRoom, kicked }) {
   } else {
     renderMessageScreen(container, {
       title: 'Partie inaccessible',
-      message: `Code invalide ou partie déjà lancée (${readableCode(code)}). Vérifie le code auprès de la personne qui a créé la partie.`,
+      message: `Code invalide, partie déjà lancée ou expirée (${readableCode(code)}). Vérifie le code auprès de la personne qui a créé la partie.`,
     })
   }
 }
@@ -193,7 +249,11 @@ function renderIdentityError(container, err, onRetry) {
  * le concerne pas.
  */
 function renderForState(container, room, uid, code, previousState) {
-  const state = deriveViewState(room, uid)
+  const baseState = deriveViewState(room, uid)
+  // Une room gelée change la clé d'état (voir ARCHIVABLE_STATES) sans
+  // changer d'écran : c'est cette clé que roomScreen garde d'un rendu à
+  // l'autre, et qu'il compare.
+  const state = room?.expired && ARCHIVABLE_STATES.has(baseState) ? `${baseState}:archived` : baseState
   const stateChanged = state !== previousState
   const focused = stateChanged ? null : captureFocusedId(container)
 
@@ -217,7 +277,7 @@ function renderForState(container, room, uid, code, previousState) {
     setStatusAnnouncement('')
   }
 
-  switch (state) {
+  switch (baseState) {
     case 'not-found':
       // Room purgée, ou joueur absent de la liste d'une partie lancée.
       // Focus géré plus bas, comme pour les autres états : seulement au
@@ -236,7 +296,7 @@ function renderForState(container, room, uid, code, previousState) {
       renderGameView(container, { room, uid })
       break
     case 'dead':
-      renderDeadView(container)
+      renderDeadView(container, { room })
       break
     case 'finished':
       renderFinishedView(container, { room, uid })

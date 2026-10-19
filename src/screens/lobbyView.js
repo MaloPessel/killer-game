@@ -17,6 +17,7 @@ import { focusScreen, captureFocusedId, restoreFocus } from './screenFocus.js'
 import { navigate } from '../router.js'
 import { withTimeout } from './withTimeout.js'
 import { escapeHtml } from './escapeHtml.js'
+import { archivedNoticeHtml, ARCHIVED_TITLE, ARCHIVED_TITLE_ATTRS } from './archivedNotice.js'
 
 // Même délai que les boîtes de gameView.js, pour la même raison : une boîte
 // en vol bloque Annuler, et le SDK met les écritures hors ligne en file sans
@@ -129,7 +130,7 @@ export function renderLobbyView(container, { room, uid }) {
     .sort((a, b) => a.createdAt - b.createdAt)
   // Plus rien à modifier : la mission a disparu (supprimée depuis un autre
   // onglet), ou la room a quitté le lobby. Le brouillon part avec.
-  if (editingMissionId && (room.status !== 'lobby' || !room.customMissions?.[editingMissionId])) {
+  if (editingMissionId && (room.status !== 'lobby' || room.expired || !room.customMissions?.[editingMissionId])) {
     editingMissionId = null
     editDraft = ''
   }
@@ -154,23 +155,27 @@ export function renderLobbyView(container, { room, uid }) {
   // n'a été attribué ; l'hôte rouvre le lobby, puis relance. Dans l'onglet
   // qui lance, 'starting' ne dure que le temps de la phase 2 et reste rendu
   // comme le lobby habituel, bouton désactivé.
-  const startInterrupted = isHost && room.status === 'starting' && !startPending
+  //
+  // Room gelée (plus de 30 jours, voir roomScreen.js) : plus aucun geste,
+  // ni lancement, ni reprise. Le lobby se lit encore, et une carte le dit.
+  const archived = room.expired === true
+  const startInterrupted = isHost && room.status === 'starting' && !startPending && !archived
   // Ajouter, retirer ou supprimer n'est possible qu'en 'lobby' (règles). En
   // 'starting', ces gestes sont masqués plutôt que proposés pour échouer,
   // surtout quand un lancement interrompu y laisse la room longtemps.
-  const lobbyOpen = room.status === 'lobby'
+  const lobbyOpen = room.status === 'lobby' && !archived
   const addIsSecondary = canStart || startInterrupted
 
   container.innerHTML = `
     <section id="lobby">
-      <h1 tabindex="-1">En attente des joueurs</h1>
-      <p class="room-code-share">
+      ${archived ? `<h1 tabindex="-1" ${ARCHIVED_TITLE_ATTRS}>${ARCHIVED_TITLE}</h1>` : '<h1 tabindex="-1">En attente des joueurs</h1>'}
+      ${archived ? archivedNoticeHtml('lobby') : `<p class="room-code-share">
         Code à partager
         <span class="room-code-tag room-code-tag--display">
           <span class="hole" aria-hidden="true"></span>
           <span class="room-code"><span aria-hidden="true">${escapeHtml(room.code)}</span><span class="visually-hidden">${escapeHtml(spellOut(room.code))}</span></span>
         </span>
-      </p>
+      </p>`}
 
       <div class="lobby-group">
         <h2 id="players-heading">Joueurs</h2>
@@ -206,13 +211,15 @@ export function renderLobbyView(container, { room, uid }) {
             ${errorLineHtml('add-mission-error', addMissionError)}
           </form>
         </div>` : ''}
-        <p>${missionCountLabel(customMissionCount)}</p>
+        <p>${missionCountLabel(customMissionCount, { archived })}</p>
         ${lobbyOpen && myMissions.length > 0 ? myMissionListHtml(myMissions) : ''}
         ${lobbyOpen ? errorLineHtml('my-missions-error', myMissionsError) : ''}
       </div>
 
       ${
-        startInterrupted
+        archived
+          ? ''
+          : startInterrupted
           ? `
             <div class="paper-lift">
               <form id="reopen-form" aria-labelledby="reopen-heading">
@@ -664,8 +671,9 @@ function spellOut(code) {
   return code.split('').join(' ')
 }
 
-function missionCountLabel(count) {
-  if (count === 0) return 'Aucune mission personnalisée ajoutée pour l’instant.'
+// Lobby gelé : plus rien ne s'ajoutera, « pour l'instant » serait faux.
+function missionCountLabel(count, { archived = false } = {}) {
+  if (count === 0) return archived ? 'Aucune mission personnalisée n’a été ajoutée.' : 'Aucune mission personnalisée ajoutée pour l’instant.'
   if (count === 1) return '1 mission personnalisée ajoutée.'
   return `${count} missions personnalisées ajoutées.`
 }
