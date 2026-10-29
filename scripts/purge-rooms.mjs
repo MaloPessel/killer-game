@@ -30,6 +30,7 @@ import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { createInterface } from 'node:readline/promises'
 import { ROOM_RETENTION_DAYS, ROOM_RETENTION_MS, isRoomExpired } from '../src/game/retention.js'
+import { withRetry } from './retry.mjs'
 
 const ROOT = new URL('../', import.meta.url).pathname
 const FIREBASE_BIN = join(ROOT, 'node_modules/firebase-tools/lib/bin/firebase.js')
@@ -49,28 +50,48 @@ function fail(message) {
 const tmp = mkdtempSync(join(tmpdir(), 'purge-rooms-'))
 process.on('exit', () => rmSync(tmp, { recursive: true, force: true }))
 
-function firebase(command) {
-  const result = spawnSync(process.execPath, [FIREBASE_BIN, ...command, '--project', projectId, '--non-interactive'], {
-    cwd: ROOT,
-    encoding: 'utf8',
-    env: { ...process.env, NODE_NO_WARNINGS: '1' },
-  })
-  if (result.status !== 0) {
-    fail(`firebase ${command[0]} a échoué :\n${[result.stdout, result.stderr].join('\n').trim()}`)
-  }
+// Node 22 essaie chaque adresse d'un hôte (IPv6 puis IPv4, « happy
+// eyeballs ») en ne laissant que 250 ms à chacune. Sous WSL, l'IPv6 de la
+// base est injoignable et l'IPv4 met parfois 800 ms à répondre : une requête
+// sur quatre environ échouait en AggregateError [ETIMEDOUT] (mesuré sur
+// staging), et la CLI ne réessaie pas ce cas. 2,5 s par adresse suffisent
+// (20 sur 20 mesurés).
+const CHILD_NODE_OPTIONS = [process.env.NODE_OPTIONS, '--network-family-autoselection-attempt-timeout=2500'].filter(Boolean).join(' ')
+
+const onRetry = (label) => (message, n) =>
+  console.error(`  ${label} : erreur réseau passagère, tentative ${n}… (${message.split('\n').find((l) => /Error|error/.test(l))?.trim() ?? message.trim()})`)
+
+async function firebase(command) {
+  const result = await withRetry(() => {
+    const run = spawnSync(process.execPath, [FIREBASE_BIN, ...command, '--project', projectId, '--non-interactive'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      env: { ...process.env, NODE_NO_WARNINGS: '1', NODE_OPTIONS: CHILD_NODE_OPTIONS },
+    })
+    return run.status === 0 ? { ok: true } : { ok: false, message: [run.stdout, run.stderr].join('\n').trim() }
+  }, { onRetry: onRetry(`firebase ${command[0]} ${command[1]}`) })
+  if (!result.ok) fail(`firebase ${command[0]} a échoué :\n${result.message}`)
 }
 
 async function emulator(method, path, { query = {}, body } = {}) {
   const url = new URL(`http://${EMULATOR_HOST}/${path}.json`)
   url.searchParams.set('ns', `${projectId}-default-rtdb`)
   for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value)
-  const res = await fetch(url, {
-    method,
-    headers: { Authorization: 'Bearer owner' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
-  if (!res.ok) fail(`émulateur ${method} /${path} : ${res.status} ${await res.text()}`)
-  return res.json()
+  const result = await withRetry(async () => {
+    try {
+      const res = await fetch(url, {
+        method,
+        headers: { Authorization: 'Bearer owner' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      })
+      if (!res.ok) return { ok: false, message: `${res.status} ${await res.text()}` }
+      return { ok: true, value: await res.json() }
+    } catch (err) {
+      return { ok: false, message: `${err.message} ${err.cause?.code ?? ''}` }
+    }
+  }, { onRetry: onRetry(`émulateur ${method} /${path}`) })
+  if (!result.ok) fail(`émulateur ${method} /${path} : ${result.message}`)
+  return result.value
 }
 
 /**
@@ -89,8 +110,10 @@ async function get(path, { shallow = false, orderBy, endAt } = {}) {
   // stdout, qui casseraient le JSON.
   const file = join(tmp, 'get.json')
   const flags = [...(shallow ? ['--shallow'] : []), ...(orderBy ? ['--order-by', orderBy, '--end-at', String(endAt)] : [])]
-  firebase(['database:get', path, '-o', file, ...flags])
-  return JSON.parse(readFileSync(file, 'utf8')) ?? {}
+  await firebase(['database:get', path, '-o', file, ...flags])
+  // Nœud absent : la base répond null. Fichier vide : rien non plus.
+  const text = readFileSync(file, 'utf8').trim()
+  return (text ? JSON.parse(text) : null) ?? {}
 }
 
 async function removePaths(paths) {
@@ -101,7 +124,7 @@ async function removePaths(paths) {
     } else {
       const file = join(tmp, 'update.json')
       writeFileSync(file, JSON.stringify(updates))
-      firebase(['database:update', '/', file, '--force'])
+      await firebase(['database:update', '/', file, '--force'])
     }
     console.log(`  ${Math.min(i + PATHS_PER_UPDATE, paths.length)}/${paths.length} chemins supprimés`)
   }
