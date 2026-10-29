@@ -214,6 +214,28 @@ describe('lancement en deux phases', () => {
     await assertFails(as(HOST).ref(`rooms/${CODE}/missionMode`).set('xyz'))
   })
 
+  test('missionMode : seulement par l’hôte, et seulement en phase 2', async () => {
+    await seed(lobbyRoom())
+    await assertFails(as(HOST).ref(`rooms/${CODE}/missionMode`).set('fixed'))
+    await seed(lobbyRoom({ status: 'starting' }))
+    await assertFails(as(P2).ref(`rooms/${CODE}/missionMode`).set('fixed'))
+    await assertSucceeds(as(HOST).ref().update(phase2()))
+  })
+
+  test('missionMode : une valeur non-chaîne rejette toute la phase 2', async () => {
+    await seed(lobbyRoom({ status: 'starting' }))
+    await assertFails(as(HOST).ref().update({ ...phase2(), [`rooms/${CODE}/missionMode`]: 42 }))
+    // Témoin : la même phase 2 passe avec une vraie valeur.
+    await assertSucceeds(as(HOST).ref().update({ ...phase2(), [`rooms/${CODE}/missionMode`]: 'custom' }))
+  })
+
+  test('phase 2 sans missionMode (ancien client) : acceptée, rien ne l’exige', async () => {
+    await seed(lobbyRoom({ status: 'starting' }))
+    const legacy = phase2()
+    delete legacy[`rooms/${CODE}/missionMode`]
+    await assertSucceeds(as(HOST).ref().update(legacy))
+  })
+
   test('missionMode : ni réécriture ni suppression une fois posé', async () => {
     await seed(playingRoom())
     await assertFails(as(HOST).ref(`rooms/${CODE}/missionMode`).set('both'))

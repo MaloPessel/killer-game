@@ -107,8 +107,10 @@ try {
   // Le contact apparaît deux fois (ligne Contact et « Tes droits »).
   const expectedMarkers = legal.contactIsLink ? [] : ['[À COMPLÉTER', '[À COMPLÉTER']
   check('mentions : plus aucun marqueur hors contact, politique de Netlify liée', legal.markers.join() === expectedMarkers.join() && legal.netlifyPrivacy, JSON.stringify(legal.markers))
-  // Sans « @ » (à compléter) : texte seul ; avec : un lien mailto vers cette adresse.
-  check('mentions : contact tiré de contact.js, lien seulement si c’est une adresse', legal.contact && legal.mailtoContact.length === (legal.contactIsLink ? 1 : 0), JSON.stringify(legal))
+  // Sans « @ » (à compléter) : texte seul. Avec : un lien mailto vers cette
+  // adresse, à ses deux places (ligne Contact et « Tes droits »).
+  const expectedMailto = legal.contactIsLink ? [`mailto:${CONTACT_EMAIL}`, `mailto:${CONTACT_EMAIL}`] : []
+  check('mentions : contact tiré de contact.js, lien seulement si c’est une adresse', legal.contact && legal.mailtoContact.join() === expectedMailto.join(), JSON.stringify(legal))
   check('mentions : vraie vie, retour à l’accueil, sans reCAPTCHA hors App Check', legal.realLife && legal.home && !legal.abuse && legal.noTracker, JSON.stringify(legal))
   check('mentions : pas de défilement horizontal à 390 px', !legal.overflow)
   for (const scheme of ['light', 'dark']) {
