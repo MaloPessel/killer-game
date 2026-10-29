@@ -1,4 +1,5 @@
 import { resolveMissionText } from '../game/missions.js'
+import { escapeHtml } from './escapeHtml.js'
 
 export function renderFinishedView(container, { room, uid }) {
   const winner = room.players[room.winnerUid]
@@ -53,10 +54,4 @@ export function renderFinishedView(container, { room, uid }) {
       <a href="#/" class="cta-link">Retour à l’accueil</a>
     </section>
   `
-}
-
-function escapeHtml(str) {
-  const div = document.createElement('div')
-  div.textContent = str
-  return div.innerHTML
 }

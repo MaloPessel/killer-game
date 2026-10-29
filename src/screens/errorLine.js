@@ -12,9 +12,15 @@
 // clearErrorLine() remet le rôle avant la prochaine tentative, pour que le
 // message suivant soit annoncé.
 
-export function errorLineHtml(id, text) {
+import { escapeHtml } from './escapeHtml.js'
+
+// `tone` : 'error' (rouge d'alerte) ou 'info', pour un message qui informe
+// sans signaler d'échec (« tu es toujours en jeu ») : couleur du texte
+// courant, comme l'avis de refus (#refusal-notice, DESIGN.md).
+export function errorLineHtml(id, text, tone = 'error') {
+  const toneClass = tone === 'info' ? ' is-info' : ''
   return text
-    ? `<p id="${id}" class="error-line">${escapeHtml(text)}</p>`
+    ? `<p id="${id}" class="error-line${toneClass}">${escapeHtml(text)}</p>`
     : `<p id="${id}" class="error-line" role="alert"></p>`
 }
 
@@ -23,18 +29,15 @@ export function clearErrorLine(container, id) {
   const el = container.querySelector(`#${id}`)
   if (!el) return
   el.setAttribute('role', 'alert')
+  el.classList.remove('is-info')
   el.textContent = ''
 }
 
 // Relu au moment de l'erreur, pas capturé au clic : l'écran a pu être re-rendu
 // pendant l'attente. Sans effet si la ligne n'existe plus (écran quitté).
-export function showErrorLine(container, id, text) {
+export function showErrorLine(container, id, text, tone = 'error') {
   const el = container.querySelector(`#${id}`)
-  if (el) el.textContent = text
-}
-
-function escapeHtml(str) {
-  const div = document.createElement('div')
-  div.textContent = str
-  return div.innerHTML
+  if (!el) return
+  el.classList.toggle('is-info', tone === 'info')
+  el.textContent = text
 }

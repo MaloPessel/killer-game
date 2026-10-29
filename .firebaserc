@@ -1,5 +1,6 @@
 {
   "projects": {
-    "default": "killer-game-16c78"
+    "prod": "killer-game-16c78",
+    "staging": "killer-game-staging"
   }
 }

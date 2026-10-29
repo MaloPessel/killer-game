@@ -1,11 +1,16 @@
 /**
- * Routeur hash minimal, deux routes : #/ (accueil) et #/room/:code (room).
+ * Routeur hash minimal : #/ (accueil), #/room/:code (room), #/regles
+ * (comment jouer, avec ?room=CODE depuis un lobby) et #/mentions (mentions
+ * légales et confidentialité).
  */
 
 export function getRoute() {
   const hash = window.location.hash.slice(1) || '/'
   const roomMatch = hash.match(/^\/room\/([^/]+)$/)
   if (roomMatch) return { name: 'room', code: roomMatch[1] }
+  if (hash === '/mentions') return { name: 'legal' }
+  const rulesMatch = hash.match(/^\/regles(?:\?(.*))?$/)
+  if (rulesMatch) return { name: 'rules', roomCode: new URLSearchParams(rulesMatch[1] ?? '').get('room') }
   return { name: 'home' }
 }
 

@@ -1,7 +1,9 @@
 import { getPlayerUid } from '../identity/identity.js'
 import { createRoom, joinRoom, MAX_PSEUDO_LENGTH } from '../data/index.js'
+import { ROOM_CODE_LENGTH } from '../game/lobby.js'
 import { navigate } from '../router.js'
 import { errorMessageFor } from '../errors/errorMessages.js'
+import { recaptchaNoticeHtml } from './recaptchaNotice.js'
 
 // Reformulations propres à l'accueil, pour un joueur qui tape un pseudo ou
 // un code, prioritaires sur le message de la couche de données. Les erreurs
@@ -10,8 +12,9 @@ import { errorMessageFor } from '../errors/errorMessages.js'
 const HOME_ERROR_MESSAGES = {
   PSEUDO_REQUIRED: 'Choisis un pseudo pour jouer.',
   PSEUDO_TOO_LONG: `Ton pseudo ne peut pas dépasser ${MAX_PSEUDO_LENGTH} caractères.`,
-  ROOM_NOT_FOUND: 'Aucune partie avec ce code. Vérifie-le auprès de la personne qui l’a créée.',
-  ROOM_ALREADY_STARTED: 'Cette partie a déjà commencé, tu ne peux plus la rejoindre.',
+  // Un seul message pour un code faux et une partie déjà lancée : les règles
+  // ne laissent pas un non-membre faire la différence (voir joinRoom).
+  ROOM_UNAVAILABLE: 'Code invalide, partie déjà lancée ou expirée. Vérifie le code auprès de la personne qui a créé la partie.',
 }
 
 // `required` laisse passer un champ fait d'espaces, que les handlers
@@ -23,7 +26,8 @@ const CODE_REQUIRED_MESSAGE = 'Entre le code de la room.'
 const FIELD_BY_ERROR_CODE = {
   PSEUDO_REQUIRED: 'pseudo',
   PSEUDO_TOO_LONG: 'pseudo',
-  ROOM_NOT_FOUND: 'code',
+  ROOM_UNAVAILABLE: 'code',
+  ROOM_FULL: 'code',
 }
 
 export function renderHomeScreen(container) {
@@ -36,6 +40,7 @@ export function renderHomeScreen(container) {
       <div class="masthead">
         <h1 tabindex="-1">Le jeu du Killer</h1>
         <p class="tagline">Chaque joueur reçoit une cible et une mission en secret. On ne l’élimine que si elle confirme elle-même sa mort — personne ne peut mentir à ta place.</p>
+        <p class="masthead-rules"><a href="#/regles">Comment jouer</a></p>
       </div>
 
       <div class="forms paper-lift">
@@ -59,13 +64,15 @@ export function renderHomeScreen(container) {
             Code de la room
             <span class="room-code-tag">
               <span class="hole" aria-hidden="true"></span>
-              <input name="code" class="code-input" required autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="4" aria-describedby="join-error" />
+              <input name="code" class="code-input" required autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="${ROOM_CODE_LENGTH}" aria-describedby="join-error" />
             </span>
           </label>
           <button type="submit">Rejoindre</button>
           <p id="join-error" class="error-line" role="alert"></p>
         </form>
       </div>
+      <p class="fine-print home-legal-link"><a href="#/mentions">Mentions légales et confidentialité</a></p>
+      ${recaptchaNoticeHtml()}
     </section>
   `
 
@@ -76,15 +83,14 @@ export function renderHomeScreen(container) {
     const pseudo = form.elements.pseudo.value.trim()
     if (!pseudo) return showFormError(form, HOME_ERROR_MESSAGES.PSEUDO_REQUIRED, 'pseudo', { focus: true })
 
-    const submitBtn = form.querySelector('button[type="submit"]')
-    submitBtn.disabled = true
+    const done = setBusy(form, 'Création…')
     try {
       const uid = await getPlayerUid()
       const { code } = await createRoom({ uid, pseudo })
       navigate(`/room/${code}`)
     } catch (err) {
+      done()
       showFormError(form, errorMessageFor(err, HOME_ERROR_MESSAGES), FIELD_BY_ERROR_CODE[err.code])
-      submitBtn.disabled = false
     }
   })
 
@@ -97,17 +103,38 @@ export function renderHomeScreen(container) {
     if (!pseudo) return showFormError(form, HOME_ERROR_MESSAGES.PSEUDO_REQUIRED, 'pseudo', { focus: true })
     if (!code) return showFormError(form, CODE_REQUIRED_MESSAGE, 'code', { focus: true })
 
-    const submitBtn = form.querySelector('button[type="submit"]')
-    submitBtn.disabled = true
+    const done = setBusy(form, 'Connexion…')
     try {
       const uid = await getPlayerUid()
       await joinRoom({ uid, pseudo, code })
       navigate(`/room/${code}`)
     } catch (err) {
+      done()
       showFormError(form, errorMessageFor(err, HOME_ERROR_MESSAGES), FIELD_BY_ERROR_CODE[err.code])
-      submitBtn.disabled = false
     }
   })
+}
+
+// Bouton occupé pendant l'envoi : désactivé (pas de double envoi), libellé
+// qui dit ce qui se passe, aria-busy. L'attente peut durer : réseau lent, ou
+// jusqu'à 5 s quand reCAPTCHA ne répond pas (firebase/appCheck.js). Rend la
+// fonction qui rétablit le bouton, appelée sur erreur seulement : en cas de
+// succès, l'écran est remplacé. Le bouton occupe toute la largeur de sa
+// carte, donc le libellé plus court ne décale rien. Désactiver le bouton qui
+// a le focus le fait tomber sur body : il lui est rendu au rétablissement,
+// pour qu'un joueur au clavier reprenne là où il était.
+function setBusy(form, busyLabel) {
+  const button = form.querySelector('button[type="submit"]')
+  const label = button.textContent
+  button.disabled = true
+  button.setAttribute('aria-busy', 'true')
+  button.textContent = busyLabel
+  return () => {
+    button.disabled = false
+    button.removeAttribute('aria-busy')
+    button.textContent = label
+    if (!document.activeElement || document.activeElement === document.body) button.focus()
+  }
 }
 
 function resetFormError(form) {

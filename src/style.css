@@ -380,6 +380,13 @@ button {
     opacity: 0.5;
     cursor: not-allowed;
   }
+  /* Envoi en cours (« Création… ») : le libellé dit ce qui se passe et doit
+     rester lisible, ce que l'opacité de :disabled ne permet pas (2,3:1 ;
+     4,8:1 à 0,8 sur la carte). */
+  &[aria-busy='true']:disabled {
+    opacity: 0.8;
+    cursor: progress;
+  }
 }
 
 /* Action pas encore possible (démarrer sans assez de joueurs) : le ruban
@@ -456,6 +463,80 @@ ul#player-list {
   }
 }
 
+/* « Tes missions » : les missions du joueur, qu'il est seul à voir. Même
+   chrome utilitaire que la liste des joueurs (fond étiquette, liseré
+   ficelle, rayon 4px). */
+ul#my-mission-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 10px 12px;
+    background: var(--tag-bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow-wrap: anywhere;
+  }
+
+  p {
+    margin: 0;
+  }
+
+  .mission-row-text {
+    flex: 1 1 100%;
+    color: var(--text-h);
+  }
+
+  .mission-edit-label {
+    flex: 1 1 100%;
+  }
+}
+
+/* Les deux gestes d'une ligne (Modifier/Supprimer, Enregistrer/Annuler),
+   calés à droite, côte à côte. */
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* Dans une rangée, c'est la rangée qui se cale à droite, pas chaque bouton. */
+.row-actions .row-action {
+  margin-left: 0;
+}
+
+/* Gestes dans une ligne de liste (retirer un joueur, modifier ou supprimer
+   sa mission) : bouton secondaire, plus compact que le gabarit commun mais
+   toujours une cible tactile de 44px. Jamais le ruban : l'action vive du
+   lobby reste « Ajouter » ou « Démarrer ». */
+.row-action {
+  flex: none;
+  margin-left: auto;
+  padding: 8px 14px;
+  min-height: 44px;
+}
+
+.list-hint {
+  margin: 0;
+  font-size: 0.9375rem;
+  color: var(--text);
+}
+
+/* « Quitter la partie » : un geste rare et à faible enjeu, sous le message
+   d'attente, jamais étiré sur toute la largeur. */
+.leave-action {
+  align-self: flex-start;
+}
+
 /* Petites étiquettes utilitaires (hôte, toi...) : même famille que le
    gift-tag mais non tournée, réservée aux marqueurs courts en ligne. */
 .tag-chip {
@@ -492,6 +573,14 @@ ul#player-list {
 
 [role='alert'] {
   min-height: 1em;
+}
+
+/* Même ligne, ton d'information : un rejet tardif qui ne laisse rien de
+   cassé (« tu es toujours en jeu »). Couleur du texte courant, comme l'avis
+   de refus : ni rouge d'alerte, ni ruban. Plus spécifique que
+   [role='alert'], qui reste posé tant que la ligne était vide. */
+.error-line.is-info {
+  color: var(--text);
 }
 
 /* Ligne d'erreur vide dans une carte : présente pour les lecteurs d'écran
@@ -614,11 +703,15 @@ form > .error-line:empty,
    petit et sans ruban (rien à faire ici) — la partie continue sans toi. --- */
 /* Le wrapper .paper-lift est l'élément flex : c'est lui qui ne s'étire
    pas, la carte garde sa largeur de lecture (max-width). */
-#dead .paper-lift {
+/* Même talon pour la carte « Partie archivée » (archivedNotice.js) du lobby
+   et de la partie : une room gelée après 30 jours, où il n'y a plus rien à
+   faire non plus. */
+#dead .paper-lift,
+.archived-lift {
   align-self: flex-start;
 }
 
-#dead .stub-card {
+.stub-card {
   max-width: 46ch;
   padding: 20px 20px 28px;
   background: var(--tag-bg);
@@ -825,6 +918,19 @@ form > .error-line:empty,
   position: relative;
 }
 
+/* Petites lignes légales (mention reCAPTCHA, recaptchaNotice.js) : posées
+   sur le kraft sous les deux cartes, sans carte à elles, comme le texte
+   imprimé au dos d'un colis. Couleur du corps, pas atténuée : sur le kraft,
+   un ton plus pâle tomberait sous 4,5:1. Taille des lignes secondaires
+   (15px, DESIGN.md : jamais plus petit). */
+.fine-print {
+  margin-top: 28px;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  color: var(--text);
+  max-width: 60ch;
+}
+
 /* Étiquette-ficelle : le code de room pend comme une étiquette-cadeau. */
 .room-code-tag {
   display: inline-flex;
@@ -853,7 +959,9 @@ form > .error-line:empty,
   box-shadow: none;
   background: transparent;
   padding: 9px 0;
-  width: 6ch;
+  /* Six caractères mono, plus l'espacement de 2px entre chacun
+     (letter-spacing de input.code-input) et la place du curseur. */
+  width: calc(6ch + 14px);
   /* Cible tactile : 43px sans ça en dessous de 1024px (corps à 16px). */
   min-height: 44px;
   box-sizing: border-box;
@@ -950,4 +1058,121 @@ dialog.confirm-dialog::backdrop {
   color: var(--text);
   border-color: var(--border);
   box-shadow: none;
+}
+
+/* Bandeau de connexion (connectionBanner.js) : région live toujours
+   présente, hors de #app, invisible tant qu'elle est vide. Collé en haut de
+   l'écran pendant une coupure, pour rester lisible quel que soit le
+   défilement. Papier étiquette et filet rouge d'alerte en bas, sans couleur
+   de fond criarde : c'est une situation, pas une action (le ruban reste aux
+   gestes, One Ribbon Rule). */
+.connection-banner {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  margin: 0;
+  padding: 10px 16px;
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  text-align: center;
+  color: var(--text-h);
+  background: var(--tag-bg);
+  border-bottom: 2px solid var(--danger);
+  box-shadow: var(--shadow);
+
+  &:empty {
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+  }
+}
+
+/* Lien vers les mentions sous les cartes de l'accueil : même petite ligne
+   imprimée au dos du colis que la mention reCAPTCHA, qui la suit alors de
+   près (8px) plutôt qu'à 28px, en restant un paragraphe distinct. */
+.home-legal-link + .fine-print {
+  margin-top: 8px;
+}
+
+/* --- Pages à lire : mentions légales et confidentialité (legalPage.js,
+   #/mentions) et « Comment jouer » (rulesPage.js, #/regles). Posées sur le
+   kraft sans carte, à la mesure du texte courant. Chaque groupe garde son
+   titre près de son contenu, comme dans le lobby. --- */
+#legal,
+#rules {
+  max-width: 65ch;
+}
+
+.reading-group {
+  gap: 12px;
+
+  & h2 {
+    margin: 0;
+  }
+
+  & .fine-print {
+    margin-top: 0;
+  }
+}
+
+.legal-facts {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+
+  & dt {
+    font-weight: 700;
+    color: var(--text-h);
+  }
+
+  & dd {
+    margin: 0 0 12px;
+    overflow-wrap: anywhere;
+  }
+}
+
+.reading-list {
+  margin: 0;
+  padding-left: 1.25em;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* « Joue sans danger » : la seule carte de « Comment jouer », juste après
+   l'introduction, pour qu'on ne la manque pas. Même papier à bord arraché
+   que les formulaires et le talon de l'écran de mort, avec la couture en
+   pointillés en haut ; pas de rouge d'alerte (réservé aux erreurs) ni de
+   ruban (rien à faire, seulement à lire). */
+.safety-card {
+  gap: 12px;
+  padding: 24px 20px 36px;
+  background: var(--tag-bg);
+  border: 2px solid var(--border);
+  border-top-style: dashed;
+  border-radius: 3px 3px 0 0;
+  clip-path: var(--torn-edge-clip);
+
+  & h2 {
+    margin: 0;
+    font-size: 1.5rem;
+  }
+}
+
+/* Liens « Comment jouer » : sous l'accroche de l'accueil, et sous le code
+   à partager du lobby. Simples liens, jamais le ruban (One Ribbon Rule). */
+#home .masthead .masthead-rules {
+  margin-top: 12px;
+  font-weight: 600;
+}
+
+.lobby-rules-link {
+  margin-top: -12px;
+  font-size: 0.9375rem;
+}
+
+/* Écrans « partie introuvable / inaccessible / retiré » (messageScreen.js) :
+   un titre et une phrase, à la mesure du texte courant. */
+.message-screen-text {
+  max-width: 46ch;
 }

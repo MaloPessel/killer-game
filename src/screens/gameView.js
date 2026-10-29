@@ -6,6 +6,13 @@ import { focusScreen } from './screenFocus.js'
 import { setStatusAnnouncement } from './statusAnnouncer.js'
 import { errorMessageFor } from '../errors/errorMessages.js'
 import { errorLineHtml, clearErrorLine, showErrorLine } from './errorLine.js'
+import { withTimeout } from './withTimeout.js'
+import { escapeHtml } from './escapeHtml.js'
+import { archivedNoticeHtml, ARCHIVED_TITLE, ARCHIVED_TITLE_ATTRS } from './archivedNotice.js'
+
+// Libellé du bouton de déclaration, repris tel quel par « Comment jouer »
+// (rulesPage.js) : les règles ne peuvent pas citer un bouton qui n'existe plus.
+export const DECLARE_KILL_LABEL = 'J’ai éliminé ma cible'
 
 // Au-delà de ce délai, on traite une action confirmée par boîte
 // (confirmation, refus, annulation) comme bloquée plutôt que d'attendre
@@ -55,42 +62,31 @@ let declarePending = false
 // Appelé par roomScreen.js à chaque entrée dans une room.
 export function resetGameViewState() {
   gameError = ''
+  gameErrorTone = 'error'
   declarePending = false
 }
 
-function setGameError(container, text) {
+// Tonalité du message de #game-error : 'info' pour un rejet tardif qui ne
+// laisse rien de cassé (le kill a disparu, le joueur est toujours en jeu),
+// 'error' pour tout le reste. Tenue avec le texte, re-rendue avec lui.
+let gameErrorTone = 'error'
+
+function setGameError(container, text, tone = 'error') {
   gameError = text
-  showErrorLine(container, 'game-error', text)
+  gameErrorTone = tone
+  showErrorLine(container, 'game-error', text, tone)
 }
 
 function clearGameError(container) {
   gameError = ''
+  gameErrorTone = 'error'
   clearErrorLine(container, 'game-error')
 }
 
-/**
- * Fait échouer explicitement une promesse qui traîne trop longtemps plutôt
- * que d'attendre indéfiniment, sans rien connaître de ce qu'elle représente
- * (Firebase ou autre) — séparé de l'appel à l'action elle-même car
- * runDialogAction plus bas a besoin de réessayer sur la MÊME
- * requête en cours plutôt que d'en relancer une nouvelle à chaque essai
- * (voir le commentaire sur `realCall` dans runDialogAction, qui explique pourquoi).
- */
-function withTimeout(promise, ms, timeoutMessage) {
-  return new Promise((resolve, reject) => {
-    const timeoutId = setTimeout(() => reject(new Error(timeoutMessage)), ms)
-    promise.then(
-      (value) => {
-        clearTimeout(timeoutId)
-        resolve(value)
-      },
-      (err) => {
-        clearTimeout(timeoutId)
-        reject(err)
-      }
-    )
-  })
-}
+// withTimeout (./withTimeout.js) est séparé de l'appel à l'action
+// elle-même car runDialogAction plus bas a besoin de réessayer sur la MÊME
+// requête en cours plutôt que d'en relancer une nouvelle à chaque essai
+// (voir le commentaire sur `realCall`, qui explique pourquoi).
 
 /**
  * Ouvre une boîte de confirmation dont le bouton Confirmer lance une
@@ -98,7 +94,8 @@ function withTimeout(promise, ms, timeoutMessage) {
  * boutons #confirm-kill-btn, #refuse-death-btn et #cancel-kill-btn ; ce qui
  * diffère entre eux est entièrement passé en paramètre, sans valeur par
  * défaut : clé et textes de la boîte, message de timeout, préfixe du
- * message d'erreur tardif, et cible du focus au retour.
+ * message d'erreur tardif et message dédié au claim disparu (le rejet
+ * tardif le plus courant), et cible du focus au retour.
  *
  * Tout l'état (realCall, dialogClosed) est local à CET appel : à appeler
  * une fois par clic, jamais mémorisé. Aucun état au niveau du module ni
@@ -121,6 +118,7 @@ async function runDialogAction({
   action,
   timeoutMessage,
   lateErrorPrefix,
+  lateClaimGoneMessage,
   returnFocusSelector,
 }) {
   // La vraie requête, mémorisée pour toute la durée de cette boîte plutôt
@@ -168,7 +166,12 @@ async function runDialogAction({
           // #game-error est absent si l'écran est déjà passé en 'dead' après
           // une confirmation : rien ne s'affiche alors, et c'est voulu,
           // l'élimination a bien eu lieu.
-          setGameError(container, `${lateErrorPrefix}${errorMessageFor(err)}`)
+          // Le cas typique d'un rejet tardif : le claim a disparu pendant que
+          // ce joueur était hors ligne (annulé, purgé, déjà tranché). On dit
+          // alors ce qui s'est passé et où il en est, plutôt que de préfixer
+          // le message générique de la couche de données.
+          if (err?.code === 'NO_PENDING_CLAIM') setGameError(container, lateClaimGoneMessage, 'info')
+          else setGameError(container, `${lateErrorPrefix}${errorMessageFor(err)}`)
         })
       }
       return withTimeout(realCall, DIALOG_ACTION_TIMEOUT_MS, timeoutMessage)
@@ -241,8 +244,13 @@ export function renderGameView(container, { room, uid }) {
   // si j'annule ma redéclaration (plus de claim, même cible) : c'est voulu,
   // cancelKill ne l'efface pas, et l'information reste vraie (le refus de
   // ma cible est consommé, ma prochaine tentative ne pourra pas être refusée).
+  // Room gelée (plus de 30 jours, voir roomScreen.js) : la cible et la
+  // mission se lisent encore, mais plus aucun geste n'est proposé (ni
+  // déclaration, ni réponse à une accusation, ni annulation), et l'avis de
+  // refus n'a plus d'objet.
+  const archived = room.expired === true
   const refusedByMyTarget =
-    !privateLoading && !myPendingClaim && myPrivate.refusedByUid != null && myPrivate.refusedByUid === myPrivate.targetUid
+    !archived && !privateLoading && !myPendingClaim && myPrivate.refusedByUid != null && myPrivate.refusedByUid === myPrivate.targetUid
 
   // Ce conteneur est entièrement re-rendu à chaque mise à jour de room, y
   // compris celles d'un joueur tiers : un nœud role="alert" recréé à chaque
@@ -283,10 +291,10 @@ export function renderGameView(container, { room, uid }) {
 
   container.innerHTML = `
     <section id="game">
-      <h1 tabindex="-1">En chasse</h1>
+      ${archived ? `<h1 tabindex="-1" ${ARCHIVED_TITLE_ATTRS}>${ARCHIVED_TITLE}</h1>` : '<h1 tabindex="-1">En chasse</h1>'}
 
       ${
-        claimOnMe?.status === 'pending'
+        !archived && claimOnMe?.status === 'pending'
           ? `
             <div id="pending-claim-banner" data-killer-uid="${escapeHtml(claimOnMe.killerUid)}" ${claimBannerIsNew ? 'role="alert"' : ''}>
               <p><strong>${escapeHtml(killerPseudo)}</strong> prétend t’avoir éliminé.</p>
@@ -316,7 +324,9 @@ export function renderGameView(container, { room, uid }) {
       }
 
       ${
-        privateLoading
+        archived
+          ? archivedNoticeHtml('game')
+          : privateLoading
           ? ''
           : myPendingClaim
             ? `
@@ -327,10 +337,10 @@ export function renderGameView(container, { room, uid }) {
                 </div>
               </div>
             `
-            : `<button id="declare-kill-btn"${declareIsSecondary ? ' class="button-secondary"' : ''}${declarePending ? ' disabled' : ''}>J’ai éliminé ma cible</button>`
+            : `<button id="declare-kill-btn"${declareIsSecondary ? ' class="button-secondary"' : ''}${declarePending ? ' disabled' : ''}>${DECLARE_KILL_LABEL}</button>`
       }
 
-      ${errorLineHtml('game-error', gameError)}
+      ${errorLineHtml('game-error', gameError, gameErrorTone)}
     </section>
   `
 
@@ -368,6 +378,7 @@ export function renderGameView(container, { room, uid }) {
         action: () => confirmKill({ code: room.code, victimUid: uid }),
         timeoutMessage: CONFIRM_KILL_TIMEOUT_MESSAGE,
         lateErrorPrefix: "Ton élimination n’a pas pu être enregistrée : ",
+        lateClaimGoneMessage: 'Le kill a été annulé avant que ta confirmation arrive : tu es toujours en jeu.',
         // h1 : l'écran passe en 'dead' en cas de succès.
         returnFocusSelector: null,
       })
@@ -387,6 +398,7 @@ export function renderGameView(container, { room, uid }) {
         action: () => refuseDeath({ code: room.code, victimUid: uid }),
         timeoutMessage: REFUSE_DEATH_TIMEOUT_MESSAGE,
         lateErrorPrefix: "Ton refus n’a pas pu être enregistré : ",
+        lateClaimGoneMessage: 'Le kill a été annulé avant que ton refus arrive : tu es toujours en jeu, et ton refus n’a pas été utilisé.',
         // h1 : un refus réussi retire le bandeau, et ce bouton avec.
         returnFocusSelector: null,
       })
@@ -407,6 +419,7 @@ export function renderGameView(container, { room, uid }) {
         action: () => cancelKill({ code: room.code, killerUid: uid }),
         timeoutMessage: CANCEL_KILL_TIMEOUT_MESSAGE,
         lateErrorPrefix: "Ton annulation n’a pas pu être enregistrée : ",
+        lateClaimGoneMessage: 'L’accusation n’existait plus quand ton annulation est arrivée (ta cible avait répondu, ou tu l’avais déjà retirée ailleurs) : rien n’a changé.',
         // Jamais #declare-kill-btn : il déclare sans confirmation, et un
         // Entrée réflexe juste après avoir retiré l'accusation la relancerait
         // aussitôt. Ordre du document : une accusation contre moi apparue
@@ -417,10 +430,4 @@ export function renderGameView(container, { room, uid }) {
       })
     )
   }
-}
-
-function escapeHtml(str) {
-  const div = document.createElement('div')
-  div.textContent = str
-  return div.innerHTML
 }

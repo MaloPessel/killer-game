@@ -2,6 +2,8 @@ import './style.css'
 import { onRouteChange } from './router.js'
 import { renderHomeScreen } from './screens/homeScreen.js'
 import { renderRoomScreen } from './screens/roomScreen.js'
+import { renderLegalPage } from './screens/legalPage.js'
+import { renderRulesPage } from './screens/rulesPage.js'
 import { focusScreen } from './screens/screenFocus.js'
 import { syncDocumentTitle } from './screens/documentTitle.js'
 import { getPlayerUid } from './identity/identity.js'
@@ -20,6 +22,13 @@ trackInputModality()
 
 const app = document.querySelector('#app')
 let cleanupCurrentScreen = null
+let previousRoute = null
+
+const STATIC_SCREENS = {
+  home: (container) => renderHomeScreen(container),
+  legal: (container) => renderLegalPage(container),
+  rules: (container, route) => renderRulesPage(container, { roomCode: route.roomCode }),
+}
 
 onRouteChange((route) => {
   // La boîte de confirmation vit sur document.body, hors de #app : un
@@ -37,13 +46,18 @@ onRouteChange((route) => {
     cleanupCurrentScreen = null
   }
 
+  const previous = previousRoute
+  previousRoute = route
   if (route.name === 'room') {
     // renderRoomScreen gère lui-même le focus initial une fois la room
     // chargée (transition d'état null -> état réel, cf. roomScreen.js).
-    cleanupCurrentScreen = renderRoomScreen(app, route.code)
-  } else {
-    renderHomeScreen(app)
-    syncDocumentTitle(app)
-    focusScreen(app)
+    cleanupCurrentScreen = renderRoomScreen(app, route.code, {
+      returningFromRules: previous?.name === 'rules' && previous.roomCode === route.code,
+    })
+    return
   }
+  // Écrans sans room : rendu, titre d'onglet, focus sur le h1.
+  STATIC_SCREENS[route.name](app, route)
+  syncDocumentTitle(app)
+  focusScreen(app)
 })
