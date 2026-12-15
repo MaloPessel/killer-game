@@ -19,7 +19,7 @@ const HOME_ERROR_MESSAGES = {
 
 // `required` laisse passer un champ fait d'espaces, que les handlers
 // rejettent après trim : sans message, le bouton ne faisait rien.
-const CODE_REQUIRED_MESSAGE = 'Entre le code de la room.'
+const CODE_REQUIRED_MESSAGE = 'Entre le code de la partie.'
 
 // Champ en cause pour chaque code d'erreur, marqué aria-invalid. Les autres
 // erreurs (réseau, partie déjà commencée) ne visent aucun champ.
@@ -61,7 +61,7 @@ export function renderHomeScreen(container) {
             <input name="pseudo" required autocomplete="off" maxlength="${MAX_PSEUDO_LENGTH}" aria-describedby="join-error" />
           </label>
           <label>
-            Code de la room
+            <span>Code de la partie <span class="label-hint">(${ROOM_CODE_LENGTH} caractères)</span></span>
             <span class="room-code-tag">
               <span class="hole" aria-hidden="true"></span>
               <input name="code" class="code-input" required autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="${ROOM_CODE_LENGTH}" aria-describedby="join-error" />
@@ -75,6 +75,15 @@ export function renderHomeScreen(container) {
       ${recaptchaNoticeHtml()}
     </section>
   `
+
+  // Un seul pseudo à taper : il se recopie d'un formulaire à l'autre, pour
+  // qui hésite entre créer et rejoindre ou s'est trompé de carte.
+  const pseudoInputs = container.querySelectorAll('input[name="pseudo"]')
+  for (const input of pseudoInputs) {
+    input.addEventListener('input', () => {
+      for (const other of pseudoInputs) if (other !== input) other.value = input.value
+    })
+  }
 
   container.querySelector('#create-form').addEventListener('submit', async (event) => {
     event.preventDefault()
