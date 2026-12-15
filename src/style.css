@@ -931,6 +931,11 @@ form > .error-line:empty,
   max-width: 60ch;
 }
 
+/* Format attendu, dit dans le libellé : l'étiquette-cadeau seule ne le montre pas. */
+.label-hint {
+  font-size: 0.8125rem;
+}
+
 /* Étiquette-ficelle : le code de room pend comme une étiquette-cadeau. */
 .room-code-tag {
   display: inline-flex;
